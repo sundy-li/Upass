@@ -19,15 +19,13 @@ pub enum Kind {
     Server,
 }
 impl Kind {
-    pub const ALL: [Self; 9] = [
+    /// Types offered in navigation and creation. Older kinds remain readable and editable.
+    pub const OFFERED: [Self; 6] = [
         Self::Login,
         Self::Card,
         Self::Note,
         Self::Email,
-        Self::Bank,
         Self::Identity,
-        Self::License,
-        Self::Wireless,
         Self::Server,
     ];
     pub fn credentials(self) -> bool {

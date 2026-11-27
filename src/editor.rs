@@ -91,14 +91,14 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
                 .child(action("保存条目", true, move || save())),
         );
     let mut types = row().flex_wrap().child(label("条目类型", 13., MUTED));
-    for typ in Kind::ALL {
-        if id.is_none() {
+    if id.is_none() {
+        for typ in Kind::OFFERED {
             types = types.child(dynamic(move || {
                 action(typ.label(), k.get() == typ, move || k.set(typ))
             }));
-        } else if k.get_untracked() == typ {
-            types = types.child(label(typ.label(), 14., GREEN));
         }
+    } else {
+        types = types.child(label(k.get_untracked().label(), 14., GREEN));
     }
     let details = dynamic(move || {
         let kind = k.get();

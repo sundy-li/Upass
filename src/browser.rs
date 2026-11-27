@@ -159,7 +159,7 @@ pub fn browse(st: Store) -> impl IntoElement {
         .child(filter_row(Filter::All))
         .child(filter_row(Filter::Star))
         .child(sidebar_heading("分类"));
-    for kind in Kind::ALL {
+    for kind in Kind::OFFERED {
         sections = sections.child(filter_row(Filter::Type(kind)));
     }
     let tags = dynamic(move || {

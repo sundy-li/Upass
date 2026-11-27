@@ -30,15 +30,18 @@ test("new categories create and filter records in the narrow inspector", async (
   await app.press("体验演示库");
   const headings = app.texts().filter(t => ["分类", "标签", "审计", "其他"].includes(t));
   expect(headings.slice(0, 4)).toEqual(["分类", "标签", "审计", "其他"]);
-  await app.press("无线网络");
+  const retired = ["无线网络", "软件许可", "银行账户"];
+  for (const type of retired) expect(app.texts()).not.toContain(type);
+  await app.press("银行卡");
   await app.press("label:新建条目");
-  await app.waitFor("网络名称");
-  await app.type("条目名称","WiFi QA");
-  await app.type("账号或姓名","QA SSID");
+  await app.waitFor("持卡人");
+  for (const type of retired) expect(app.texts()).not.toContain(type);
+  await app.type("条目名称","Card QA");
+  await app.type("账号或姓名","QA Holder");
   await app.press("保存条目");
-  await app.waitFor("QA SSID");
+  await app.waitFor("QA Holder");
   await app.press("身份证件");
-  expect(app.texts()).not.toContain("WiFi QA");
+  expect(app.texts()).not.toContain("Card QA");
 });
 
 test("tag filters, empty labels, inherited tags and Escape return", async () => {
