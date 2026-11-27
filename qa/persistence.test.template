@@ -1,0 +1,48 @@
+import {open, test, expect} from "nsh/test";
+// qa/run-macos.sh installs this temporary suite and sets the debug-only QA root.
+// Do not write a single field until the app itself confirms isolation.
+test("real native vault survives restart, rejects wrong key, isolates second vault", async()=>{
+  const opts={width:1040,height:700};
+  const app=await open(".",opts);
+  await app.waitFor("隔离测试目录");
+  await app.type("至少 12 个字符","local QA passphrase 01");
+  await app.type("再次输入主密码","local QA passphrase 01");
+  await app.press("创建保管库");
+  await app.waitFor("新建条目", {timeout:20000});
+  await app.press("新建条目");
+  await app.type("条目名称","Persisted QA");
+  await app.type("保密字段","unit-dummy-value");
+  await app.press("添加字段");
+  await app.type("字段名称", "Recovery PIN");
+  await app.type("字段内容", "fixture-123");
+  await app.press("保存条目");
+  await app.waitFor("条目已保存。");
+  expect(app.texts()).not.toContain("unit-dummy-value");
+  await app.press("立即锁定");
+  await app.waitFor("解锁保管库");
+  expect(app.texts()).not.toContain("Persisted QA");
+  const again=await open(".",opts);
+  await again.waitFor("隔离测试目录");
+  await again.type("输入主密码","wrong");
+  await again.press("解锁保管库");
+  await again.waitFor("无法解锁：主密码不正确，或文件已损坏。");
+  await again.clear("输入主密码");
+  await again.type("输入主密码","local QA passphrase 01");
+  await again.press("解锁保管库");
+  await again.waitFor("Persisted QA");
+  await again.press("显示");
+  await again.waitFor("unit-dummy-value");
+  await again.waitFor("Recovery PIN");
+  expect(again.texts()).not.toContain("fixture-123");
+  await again.press("查看字段");
+  await again.waitFor("fixture-123");
+  await again.press("立即锁定");
+  await again.press("切换或新建库");
+  await again.type("例如：工作资料","QA-Work");
+  await again.press("新建独立库");
+  await again.type("至少 12 个字符","work QA passphrase 02");
+  await again.type("再次输入主密码","work QA passphrase 02");
+  await again.press("创建保管库");
+  await again.waitFor("从第一个条目开始");
+  expect(again.texts()).not.toContain("Persisted QA");
+});

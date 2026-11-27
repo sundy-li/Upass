@@ -1,0 +1,9 @@
+/target
+/.nsh
+/dist
+/UpassQA-*.test.tsx
+/VisualPreview.test.tsx
+.DS_Store
+# Never check personal vaults, plaintext exports, or local runtime state into git.
+*.upass
+vault.lock

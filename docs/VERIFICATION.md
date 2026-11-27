@@ -1,0 +1,31 @@
+# macOS 验证记录 · 0.1.0
+
+环境：Apple Silicon（arm64）、macOS 26.6、Xcode、Rust 1.100.0、NSH 0.5.1（上游 `224d9a7`）。产物目标是 macOS 14+；没有把未测过的 Intel、旧系统或其他平台列为已验证。
+
+| 检查 | 结果与范围 |
+|---|---|
+| Rust 测试 | `cargo test --locked --release`，13 项通过。覆盖加密往返、文件权限、错误密码、篡改/截断、并发打开、外部修改冲突、备份/恢复/轮换密钥、独立库、路径校验、Enpass 样本迁移和去重、生成器、搜索与风险检查、RFC 6238 测试向量及网址协议白名单。 |
+| macOS 原生界面 | `qa/run-macos.sh`，在 NSH 的 AppKit 测试宿主中使用后台测试窗口。真实临时库：创建 → 保存密码和自定义字段 → 锁定 → 新宿主拒绝错误密码 → 再次解锁、读回字段 → 创建独立库验证隔离。内存演示：搜索空结果 → 生成密码 → 保存/收藏 → 回收站/恢复 → 退出。没有使用用户的真实账号、密码或剪贴板。 |
+| 剪贴板与锁定策略 | `qa/privacy-test.m` 与发行版共享原生实现，用独立的临时 pasteboard 实测受控复制、保密类型、其他内容不误清、锁定时清除和真实 30 秒到期。闲置阈值和锁定标志测试通过。没有主动锁定整台 Mac、强制系统睡眠或更改系统安全设置来做测试。 |
+| 样式 | 使用同一 AppKit 测试宿主生成并查看欢迎页和三栏保管库的亮/暗截图，见本目录。检查了选中态、暗色图标对比度、字段掩码、布局和焦点样式。截图只含虚构演示数据。没有做完整 VoiceOver 审查。 |
+| 构建与发行包 | `cargo clippy --locked --release --all-targets -- -D warnings`；生成 `dist/Upass.app` 和 ZIP，核对签名及校验和。最终阶段 Mac 已锁屏，未解锁系统代为双击 `.app`；不要把测试宿主通过等同于已验证 Finder 首次启动或 Gatekeeper 公证。 |
+| 依赖 | 使用 `cargo-audit 0.23.0` 对 `Cargo.lock` 扫描，RustSec 数据库 `c5279d0b0`。发现并将 `url` 升至 2.5.9，复扫未报告已知漏洞。仍有 4 项上游不再维护的警告（bincode、chrono、rustybuzz、ttf-parser）。这不是独立安全审计。 |
+
+## 复现
+
+```sh
+cargo test --locked --release
+cargo clippy --locked --release --all-targets -- -D warnings
+qa/run-macos.sh
+clang -fobjc-arc -fblocks -framework AppKit qa/privacy-test.m -o /tmp/upass-privacy-test
+/tmp/upass-privacy-test
+scripts/package-macos.sh
+codesign --verify --strict --verbose=2 dist/Upass.app
+(cd dist && shasum -a 256 -c Upass-0.1.0-macOS-arm64.zip.sha256)
+```
+
+`qa/run-macos.sh` 使用 `mktemp` 建立测试库。GUI 写盘前会等待界面确认「隔离测试目录」。临时根目录选项仅在调试构建编译，发行二进制忽略它。
+
+## 人工验收建议
+
+先用「体验演示库」。准备迁移前，在一个新命名库里试导入少量真实 Enpass 导出，核对字段和 TOTP；然后导出加密备份，再恢复为另一个命名库。自动化只覆盖合成的 Enpass 样本和备份核心逻辑，未覆盖所有 Enpass 版本、真实文件选择器操作、磁盘断电或第三方剪贴板工具。

@@ -1,0 +1,155 @@
+use crate::{
+    model::{Entry, Kind, Records, Result},
+    privacy,
+    vault::Session,
+};
+use nsh_core::prelude::*;
+use std::{cell::RefCell, rc::Rc};
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Filter {
+    All,
+    Star,
+    Type(Kind),
+    Risk,
+    Trash,
+}
+impl Filter {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "全部条目",
+            Self::Star => "收藏夹",
+            Self::Type(k) => k.label(),
+            Self::Risk => "密码检查",
+            Self::Trash => "回收站",
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Browse,
+    Edit(Option<u64>),
+    Settings,
+    Rekey,
+}
+#[derive(Clone, Copy)]
+pub struct Store {
+    pub root: Signal<Result<std::path::PathBuf>>,
+    pub vault_name: Signal<String>,
+    pub session: Signal<Option<Rc<RefCell<Session>>>>,
+    pub filter: Signal<Filter>,
+    pub query: Signal<String>,
+    pub selected: Signal<Option<u64>>,
+    pub page: Signal<Page>,
+    pub rev: Signal<u64>,
+    pub message: Signal<String>,
+}
+impl Store {
+    pub fn new() -> Self {
+        Self {
+            root: signal(crate::vault::home()),
+            vault_name: signal(crate::library::PERSONAL.to_owned()),
+            session: signal_with(None, SignalEquals::Never),
+            filter: signal(Filter::All),
+            query: signal(String::new()),
+            selected: signal(None),
+            page: signal(Page::Browse),
+            rev: signal(0),
+            message: signal(String::new()),
+        }
+    }
+    pub fn begin(self, s: Session) {
+        self.filter.set(Filter::All);
+        self.query.set(String::new());
+        self.selected.set(None);
+        self.page.set(Page::Browse);
+        self.say("");
+        privacy::touch();
+        self.session.set(Some(Rc::new(RefCell::new(s))));
+    }
+    pub fn lock(self) {
+        privacy::clear();
+        self.session.set(None);
+        self.query.set(String::new());
+        self.selected.set(None);
+        self.page.set(Page::Browse);
+        self.filter.set(Filter::All);
+        self.say("");
+    }
+    pub fn say(self, m: &str) {
+        self.message.set(m.to_owned());
+    }
+    pub fn read<T: Default>(self, f: impl FnOnce(&Session) -> T) -> T {
+        self.session
+            .with_untracked(|s| s.as_ref().map(|s| f(&s.borrow())).unwrap_or_default())
+    }
+    pub fn change(self, f: impl FnOnce(&mut Session) -> Result<()>) -> bool {
+        let result = self.session.with_untracked(|s| {
+            s.as_ref()
+                .ok_or("保管库已锁定。")
+                .and_then(|s| f(&mut s.borrow_mut()))
+        });
+        match result {
+            Ok(()) => {
+                self.rev.update(|v| *v += 1);
+                true
+            }
+            Err(m) => {
+                self.say(m);
+                false
+            }
+        }
+    }
+    pub fn mutate(self, f: impl FnOnce(&mut Records) -> Result<()>) -> bool {
+        self.change(|s| s.transact(f))
+    }
+    pub fn pick(self, filter: Filter) {
+        self.page.set(Page::Browse);
+        self.filter.set(filter);
+        self.query.set(String::new());
+        self.selected.set(None);
+        self.say("");
+    }
+    pub fn visible(self) -> Vec<u64> {
+        let f = self.filter.get();
+        let q = self.query.get();
+        self.rev.get();
+        self.read(|s| {
+            let risk_ids = (f == Filter::Risk).then(|| s.data.risk_ids());
+            let mut v: Vec<&Entry> = s
+                .data
+                .entries
+                .iter()
+                .filter(|e| {
+                    if f == Filter::Trash {
+                        e.trashed
+                    } else {
+                        !e.trashed
+                            && match f {
+                                Filter::Star => e.favorite,
+                                Filter::Type(k) => e.kind == k,
+                                Filter::Risk => {
+                                    risk_ids.as_ref().is_some_and(|ids| ids.contains(&e.id))
+                                }
+                                _ => true,
+                            }
+                    }
+                })
+                .filter(|e| e.matches(&q))
+                .collect();
+            v.sort_by_cached_key(|e| e.title.to_lowercase());
+            v.into_iter().map(|e| e.id).collect()
+        })
+    }
+    pub fn entry(self, id: u64) -> Option<Entry> {
+        self.read(|s| s.data.get(id).cloned())
+    }
+    pub fn copy(self, value: &str) {
+        if !value.is_empty() {
+            self.say(if privacy::copy(value) {
+                "已复制 · 剪贴板将在 30 秒后清除"
+            } else {
+                "未能写入剪贴板。"
+            });
+        }
+    }
+}

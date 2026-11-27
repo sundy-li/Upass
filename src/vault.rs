@@ -1,0 +1,275 @@
+//! Version 1: magic (8) | salt (16) | nonce (12) | AES-GCM ciphertext + tag.
+//! The header is AAD. KDF parameters are fixed by the version, never read from disk.
+use crate::model::{Records, Result};
+use aes_gcm::{
+    Aes256Gcm, KeyInit, Nonce,
+    aead::{Aead, Payload},
+};
+use argon2::{Algorithm, Argon2, Params, Version};
+use fs2::FileExt;
+use rand::{RngCore, rngs::OsRng};
+use std::{
+    collections::HashSet,
+    fs::{DirBuilder, File, OpenOptions},
+    io::{Read, Write},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+use zeroize::Zeroizing;
+
+const MAGIC: &[u8; 8] = b"UPASS\x01\r\n";
+const MAX: u64 = 16 * 1024 * 1024;
+const IO: &str = "无法读写保管库。请检查文件权限和剩余磁盘空间。";
+const AUTH: &str = "无法解锁：主密码不正确，或文件已损坏。";
+type Key = Zeroizing<[u8; 32]>;
+fn random<const N: usize>() -> [u8; N] {
+    let mut out = [0; N];
+    OsRng.fill_bytes(&mut out);
+    out
+}
+fn derive(pass: &str, salt: &[u8]) -> Result<Key> {
+    let mut k = Zeroizing::new([0; 32]);
+    Argon2::new(
+        Algorithm::Argon2id,
+        Version::V0x13,
+        Params::new(65536, 3, 1, Some(32)).unwrap(),
+    )
+    .hash_password_into(pass.as_bytes(), salt, k.as_mut())
+    .map_err(|_| "密钥生成失败。")?;
+    Ok(k)
+}
+fn seal(data: &Records, k: &Key, salt: &[u8]) -> Result<Vec<u8>> {
+    let plain = Zeroizing::new(serde_json::to_vec(data).map_err(|_| IO)?);
+    if plain.len() as u64 + 52 > MAX {
+        return Err("保管库超过 16 MiB 上限。");
+    }
+    let nonce = random::<12>();
+    let mut out = MAGIC.to_vec();
+    out.extend(salt);
+    out.extend(nonce);
+    let cipher = Aes256Gcm::new_from_slice(k.as_ref()).unwrap();
+    let ct = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: &plain,
+                aad: &out,
+            },
+        )
+        .map_err(|_| IO)?;
+    out.extend(ct);
+    Ok(out)
+}
+fn open(bytes: &[u8], pass: &str) -> Result<(Records, Key, [u8; 16])> {
+    if bytes.len() < 52 || !bytes.starts_with(MAGIC) {
+        return Err("无法识别保管库格式，文件未被更改。");
+    }
+    let salt: [u8; 16] = bytes[8..24].try_into().unwrap();
+    let k = derive(pass, &salt[..])?;
+    let cipher = Aes256Gcm::new_from_slice(k.as_ref()).unwrap();
+    let plain = Zeroizing::new(
+        cipher
+            .decrypt(
+                Nonce::from_slice(&bytes[24..36]),
+                Payload {
+                    msg: &bytes[36..],
+                    aad: &bytes[..36],
+                },
+            )
+            .map_err(|_| AUTH)?,
+    );
+    let data: Records = serde_json::from_slice(&plain).map_err(|_| AUTH)?;
+    let mut ids = HashSet::new();
+    if data.entries.len() > 10_000
+        || data
+            .entries
+            .iter()
+            .any(|e| !ids.insert(e.id) || e.validate().is_err())
+    {
+        return Err("保管库内容不完整。");
+    }
+    Ok((data, k, salt))
+}
+fn read(path: &Path) -> Result<Vec<u8>> {
+    let f = File::open(path).map_err(|_| IO)?;
+    if !f.metadata().map_err(|_| IO)?.is_file() {
+        return Err(IO);
+    }
+    let mut b = Vec::new();
+    f.take(MAX + 1).read_to_end(&mut b).map_err(|_| IO)?;
+    if b.len() as u64 > MAX {
+        return Err("文件超过 16 MiB 上限。");
+    }
+    Ok(b)
+}
+fn write(path: &Path, data: &[u8], new: bool) -> Result<()> {
+    let dir = path.parent().ok_or(IO)?;
+    let mut t = NamedTempFile::new_in(dir).map_err(|_| IO)?;
+    t.write_all(data)
+        .and_then(|_| t.as_file().sync_all())
+        .map_err(|_| IO)?;
+    if new {
+        t.persist_noclobber(path)
+            .map_err(|_| "无法创建文件，目标可能已存在。")?;
+    } else {
+        t.persist(path).map_err(|_| IO)?;
+    }
+    let _ = File::open(dir).and_then(|d| d.sync_all());
+    Ok(())
+}
+pub fn home() -> Result<PathBuf> {
+    // Native UI tests use a private temporary root, never a developer's real library.
+    #[cfg(debug_assertions)]
+    if let Some(value) = std::env::var_os("UPASS_QA_ROOT") {
+        let path = PathBuf::from(value);
+        return if path.is_absolute() {
+            Ok(path)
+        } else {
+            Err(IO)
+        };
+    }
+    let dir = std::env::var_os("HOME").ok_or(IO)?;
+    Ok(PathBuf::from(dir).join("Library/Application Support/Upass"))
+}
+pub fn exists(dir: &Path) -> bool {
+    dir.join("personal.upass").symlink_metadata().is_ok()
+}
+fn guard(dir: &Path) -> Result<File> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|_| IO)?;
+    let f = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(dir.join("vault.lock"))
+        .map_err(|_| IO)?;
+    FileExt::try_lock_exclusive(&f)
+        .map_err(|_| "保管库已在另一个 Upass 窗口中打开。请先锁定或退出该窗口。")?;
+    Ok(f)
+}
+pub fn check_new(pass: &str, confirm: &str) -> Result<()> {
+    if pass.chars().count() < 12 {
+        return Err("主密码至少需要 12 个字符。推荐使用一组较长的随机词语。");
+    }
+    if pass != confirm {
+        return Err("两次输入的主密码不一致。");
+    }
+    Ok(())
+}
+struct Disk {
+    path: PathBuf,
+    _guard: File,
+    key: Key,
+    salt: [u8; 16],
+    last: Vec<u8>,
+}
+pub struct Session {
+    pub data: Records,
+    disk: Option<Disk>,
+}
+impl Session {
+    pub fn demo() -> Self {
+        Self {
+            data: Records::demo(),
+            disk: None,
+        }
+    }
+    pub fn is_demo(&self) -> bool {
+        self.disk.is_none()
+    }
+    pub fn create(dir: &Path, pass: &str) -> Result<Self> {
+        check_new(pass, pass)?;
+        let g = guard(dir)?;
+        let path = dir.join("personal.upass");
+        let salt = random();
+        let key = derive(pass, &salt)?;
+        let data = Records::default();
+        let last = seal(&data, &key, &salt)?;
+        write(&path, &last, true)?;
+        Ok(Self {
+            data,
+            disk: Some(Disk {
+                path,
+                _guard: g,
+                key,
+                salt,
+                last,
+            }),
+        })
+    }
+    pub fn unlock(dir: &Path, pass: &str) -> Result<Self> {
+        let g = guard(dir)?;
+        let path = dir.join("personal.upass");
+        let last = read(&path)?;
+        let (data, key, salt) = open(&last, pass)?;
+        Ok(Self {
+            data,
+            disk: Some(Disk {
+                path,
+                _guard: g,
+                key,
+                salt,
+                last,
+            }),
+        })
+    }
+    pub fn restore(dir: &Path, source: &Path, pass: &str) -> Result<Self> {
+        let g = guard(dir)?;
+        let path = dir.join("personal.upass");
+        let last = read(source)?;
+        let (data, key, salt) = open(&last, pass)?;
+        write(&path, &last, true)?;
+        Ok(Self {
+            data,
+            disk: Some(Disk {
+                path,
+                _guard: g,
+                key,
+                salt,
+                last,
+            }),
+        })
+    }
+    pub fn transact(&mut self, f: impl FnOnce(&mut Records) -> Result<()>) -> Result<()> {
+        let mut next = self.data.clone();
+        f(&mut next)?;
+        if let Some(d) = &mut self.disk {
+            let bytes = seal(&next, &d.key, &d.salt)?;
+            d.replace(bytes)?;
+        }
+        self.data = next;
+        Ok(())
+    }
+    pub fn rekey(&mut self, old: &str, new: &str, confirm: &str) -> Result<()> {
+        let d = self.disk.as_mut().ok_or("演示库没有主密码。")?;
+        check_new(new, confirm)?;
+        let _verified = open(&d.last, old)?;
+        let salt = random();
+        let key = derive(new, &salt)?;
+        let bytes = seal(&self.data, &key, &salt)?;
+        d.replace(bytes)?;
+        d.key = key;
+        d.salt = salt;
+        Ok(())
+    }
+    pub fn backup(&self, path: &Path) -> Result<()> {
+        let d = self.disk.as_ref().ok_or("演示库不写入磁盘。")?;
+        write(path, &d.last, true)
+    }
+}
+impl Disk {
+    fn replace(&mut self, bytes: Vec<u8>) -> Result<()> {
+        if read(&self.path)? != self.last {
+            return Err("磁盘上的保管库已变化。为避免覆盖，请锁定后重新打开。");
+        }
+        write(&self.path, &bytes, false)?;
+        self.last = bytes;
+        Ok(())
+    }
+}

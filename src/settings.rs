@@ -1,0 +1,200 @@
+use crate::{
+    migration::{self, Import},
+    state::{Page, Store},
+    ui::*,
+};
+use nsh_core::{
+    file_dialog::{FileFilter, OpenDialog, SaveDialog},
+    prelude::*,
+};
+use std::rc::Rc;
+fn importer(st: Store) -> View {
+    let preview = signal_with(None::<Rc<Import>>, SignalEquals::Never);
+    let pick = move || {
+        spawn(async move {
+            let paths =
+                pick_paths(OpenDialog::files().filter(FileFilter::new("Enpass JSON", ["json"])))
+                    .await;
+            match paths {
+                Ok(Some(paths)) => {
+                    if let Some(path) = paths.first() {
+                        match st.read(|s| Some(migration::load(path, &s.data))) {
+                            Some(Ok(i)) => {
+                                preview.try_set(Some(Rc::new(i)));
+                                st.say("");
+                            }
+                            Some(Err(m)) => st.say(m),
+                            None => {}
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => st.say("无法打开文件选择器。"),
+            }
+        });
+    };
+    let footer = dynamic(move || match preview.get() {
+        None => row().child(action("选择 JSON 并预览", false, pick)),
+        Some(p) => {
+            let count = p.len();
+            let summary = format!(
+                "待导入 {} 项 · 跳过 {} 项重复和 {} 项废弃条目",
+                count, p.duplicates, p.trash
+            );
+            let mut actions = row().child(action("取消导入", false, move || preview.set(None)));
+            if count > 0 {
+                actions = actions.child(action("确认导入", true, move || {
+                    if st.mutate(|r| p.apply(r)) {
+                        preview.set(None);
+                        st.say(&format!("已导入 {count} 个条目。"));
+                    }
+                }));
+            }
+            view()
+                .gap_2()
+                .child(label(summary, 14., GREEN))
+                .child(label(
+                    "附加文本字段保存为自定义保密字段。附件、文件夹、历史记录不在导入范围。",
+                    12.,
+                    MUTED,
+                ))
+                .child(actions)
+        }
+    });
+    card().child(title("从 Enpass 迁移",17.)).child(label("支持 Enpass 6 明文 JSON。请在可信的本机目录中导出，导入后自行处理明文文件。Upass 不会更改原文件。",14.,MUTED)).child(footer)
+}
+fn backup(st: Store) {
+    spawn(async move {
+        let name = format!(
+            "Upass-{}.upass",
+            chrono::Local::now().format("%Y%m%d-%H%M%S")
+        );
+        match pick_save_path(SaveDialog::new().file_name(name)).await {
+            Ok(Some(path)) => {
+                if st.change(|s| s.backup(&path)) {
+                    st.say("加密备份已保存。");
+                }
+            }
+            Ok(None) => {}
+            Err(_) => st.say("无法打开保存面板。"),
+        }
+    });
+}
+pub fn settings(st: Store) -> impl IntoElement {
+    let demo = st.read(|s| s.is_demo());
+    let count = st.read(|s| s.data.entries.iter().filter(|e| !e.trashed).count());
+    let info = if demo {
+        card().child(title("临时演示库", 19.)).child(label(
+            "演示数据只在内存中，退出后修改即丢弃。",
+            14.,
+            MUTED,
+        ))
+    } else {
+        let path = st
+            .root
+            .get_untracked()
+            .and_then(|r| crate::library::path(&r, &st.vault_name.get_untracked()))
+            .ok()
+            .map(|p| p.join("personal.upass"));
+        card()
+            .child(title(st.vault_name.get_untracked(), 19.))
+            .child(
+                row()
+                    .child(action("在访达中显示文件", false, move || {
+                        if let Some(path) = path.clone() {
+                            spawn(async move {
+                                if reveal_path(path).await.is_err() {
+                                    st.say("访达未能打开保管库目录。");
+                                }
+                            });
+                        }
+                    }))
+                    .child(action("更改主密码", false, move || {
+                        st.say("");
+                        st.page.set(Page::Rekey)
+                    })),
+            )
+    };
+    let info = info.child(label(
+        format!("{count} 个条目  ·  Argon2id  /  AES-256-GCM"),
+        13.,
+        GREEN,
+    ));
+    let security = card()
+        .child(title("隐私与锁定", 17.))
+        .child(label(
+            "5 分钟未在 Upass 操作后自动锁定。休眠或锁屏也会触发锁定。锁定会丢弃未保存的草稿。",
+            14.,
+            MUTED,
+        ))
+        .child(label(
+            "使用复制按钮时，内容 30 秒后清除，不会清除随后复制的其他内容。",
+            14.,
+            MUTED,
+        ));
+    let mut pane = view()
+        .w_full()
+        .max_w(px(650.))
+        .gap_4()
+        .child(
+            row()
+                .justify_between()
+                .child(over("PREFERENCES   /   本机"))
+                .child(action("返回条目", true, move || {
+                    st.say("");
+                    st.page.set(Page::Browse)
+                })),
+        )
+        .child(title("保管库设置", 28.))
+        .child(info)
+        .child(security);
+    if !demo {
+        let b=card().child(title("加密备份",17.)).child(label("保存独立的加密快照。请使用新文件名，恢复时需要备份创建时的主密码。要并排验证备份，可在锁定页新建独立库，然后选「从备份恢复」。",14.,MUTED)).child(row().child(action("保存加密备份",false,move||backup(st))));
+        pane = pane.child(b).child(importer(st));
+    }
+    scroll()
+        .flex_1()
+        .bg(PAPER)
+        .child(view().p_6().items_center().child(pane))
+}
+pub fn rekey(st: Store) -> impl IntoElement {
+    let old = signal(String::new());
+    let new = signal(String::new());
+    let confirm = signal(String::new());
+    let change = move || {
+        if st.change(|s| {
+            s.rekey(
+                &old.get_untracked(),
+                &new.get_untracked(),
+                &confirm.get_untracked(),
+            )
+        }) {
+            st.lock();
+        }
+    };
+    let buttons = row()
+        .child(action("返回", false, move || {
+            st.say("");
+            st.page.set(Page::Settings)
+        }))
+        .child(action("更改并锁定", true, change));
+    let form = view()
+        .w_full()
+        .max_w(px(520.))
+        .gap_4()
+        .child(over("SECURITY   /   主密码"))
+        .child(title("更改主密码", 28.))
+        .child(label(
+            "只更新本机保管库，不会更新此前的加密备份。完成后请使用新主密码重新解锁。",
+            14.,
+            MUTED,
+        ))
+        .child(named("当前主密码", field("当前主密码", old, true)))
+        .child(named("新主密码", field("至少 12 个字符", new, true)))
+        .child(named("确认新密码", field("再次输入新密码", confirm, true)))
+        .child(buttons);
+    scroll()
+        .flex_1()
+        .bg(PAPER)
+        .child(view().items_center().p_6().child(form))
+}

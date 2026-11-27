@@ -1,0 +1,255 @@
+use crate::{
+    model::{CustomField, Entry, Kind, generate},
+    state::{Filter, Page, Store},
+    ui::*,
+};
+use nsh_core::prelude::*;
+pub fn editor(st: Store, id: Option<u64>) -> impl IntoElement {
+    let f = st.filter.get_untracked();
+    let e = id.and_then(|i| st.entry(i)).unwrap_or_else(|| {
+        Entry::blank(if let Filter::Type(k) = f {
+            k
+        } else {
+            Kind::Login
+        })
+    });
+    let key = e.id;
+    let k = signal(e.kind);
+    let name = signal(e.title.clone());
+    let user = signal(e.account.clone());
+    let pass = signal(e.secret.clone());
+    let site = signal(e.extra.clone());
+    let otp = signal(e.otp.clone());
+    let notes = signal(e.notes.clone());
+    let tags = signal(e.tags.clone());
+    let fields = signal(e.custom.iter().cloned().enumerate().collect::<Vec<_>>());
+    let warning = signal(String::new());
+    let save = std::rc::Rc::new(move || {
+        let mut d = e.clone();
+        d.kind = k.get_untracked();
+        d.title = name.get_untracked();
+        d.tags = tags.get_untracked();
+        d.notes = notes.get_untracked();
+        d.custom = fields.with_untracked(|v| v.iter().map(|(_, f)| f.clone()).collect());
+        if d.kind != Kind::Note {
+            d.secret = pass.get_untracked();
+            d.account = user.get_untracked();
+            d.extra = site.get_untracked();
+        }
+        if d.kind == Kind::Login {
+            d.otp = otp.get_untracked();
+        }
+        if let Err(m) = d.validate() {
+            st.say(m);
+            warning.set(m.into());
+            return;
+        }
+        if st.mutate(move |r| r.put(d)) {
+            st.pick(Filter::All);
+            st.selected.set(Some(key));
+            st.say("条目已保存。");
+        }
+    });
+    let shortcut = save.clone();
+    on_key("mod+s", move |_| shortcut());
+    let header = row()
+        .justify_between()
+        .child(
+            view()
+                .gap_1()
+                .child(over("WORKSPACE   /   编辑台"))
+                .child(title(
+                    if id.is_some() {
+                        "编辑条目"
+                    } else {
+                        "新建条目"
+                    },
+                    26.,
+                )),
+        )
+        .child(
+            row()
+                .child(action("放弃修改", false, move || {
+                    st.say("");
+                    st.page.set(Page::Browse)
+                }))
+                .child(action("保存条目", true, move || save())),
+        );
+    let mut types = row().child(label("条目类型", 12., MUTED));
+    for typ in Kind::ALL {
+        if id.is_none() {
+            types = types.child(dynamic(move || {
+                action(typ.label(), k.get() == typ, move || k.set(typ))
+            }));
+        } else if k.get_untracked() == typ {
+            types = types.child(label(typ.label(), 14., GREEN));
+        }
+    }
+    let details = dynamic(move || {
+        let kind = k.get();
+        if kind == Kind::Note {
+            return view();
+        }
+        view()
+            .gap_3()
+            .child(named(kind.account(), field("账号或姓名", user, false)))
+            .child(named(kind.secret(), field("保密字段", pass, true)))
+            .child(named(kind.extra(), field("网址或有效期", site, false)))
+    });
+    let form = view()
+        .w_full()
+        .max_w(px(690.))
+        .gap_3()
+        .child(types)
+        .child(named(
+            "名称",
+            field("条目名称", name, false).auto_focus(true),
+        ))
+        .child(details)
+        .child(when(
+            move || k.get() == Kind::Login,
+            move || {
+                view().gap_3().child(generator(st, pass)).child(named(
+                    "动态验证码（选填，Base32 或 otpauth 链接）",
+                    field("TOTP 密钥", otp, true),
+                ))
+            },
+        ))
+        .child(custom_fields(st, fields))
+        .child(named("标签", field("例如：工作, 个人", tags, false)))
+        .child(named(
+            "备注",
+            field("写下需要保管的内容", notes, false)
+                .multiline(true)
+                .h(px(86.)),
+        ))
+        .child(label(move || warning.get(), 13., ALERT));
+    view()
+        .flex_1()
+        .bg(PAPER)
+        .child(
+            view()
+                .bg(CARD)
+                .border_b_1()
+                .border_color(LINE)
+                .px_6()
+                .py_3()
+                .child(header),
+        )
+        .child(
+            scroll()
+                .flex_1()
+                .child(view().items_center().p_5().child(form)),
+        )
+}
+fn custom_fields(st: Store, fields: Signal<Vec<(usize, CustomField)>>) -> View {
+    let seq = signal(fields.with_untracked(Vec::len));
+    let rows = each(
+        move || fields.get(),
+        |r| r.0,
+        move |item, _| {
+            let id = item.get_untracked().0;
+            let control = move |secret: bool| {
+                bound_field(
+                    if secret {
+                        "字段内容"
+                    } else {
+                        "字段名称"
+                    },
+                    secret,
+                    move || {
+                        item.with(|(_, f)| {
+                            if secret {
+                                f.value.clone()
+                            } else {
+                                f.name.clone()
+                            }
+                        })
+                    },
+                    move |text| {
+                        fields.update(|rows| {
+                            if let Some((_, f)) = rows.iter_mut().find(|(i, _)| *i == id) {
+                                if secret {
+                                    f.value = text.into();
+                                } else {
+                                    f.name = text.into();
+                                }
+                            }
+                        })
+                    },
+                )
+                .flex_1()
+            };
+            row()
+                .child(control(false))
+                .child(control(true))
+                .child(action("移除字段", false, move || {
+                    fields.update(|v| v.retain(|(i, _)| *i != id))
+                }))
+        },
+    );
+    view()
+        .gap_2()
+        .child(
+            row()
+                .justify_between()
+                .child(label("自定义保密字段", 12., MUTED))
+                .child(action("添加字段", false, move || {
+                    if fields.with_untracked(Vec::len) >= 64 {
+                        st.say("最多 64 个自定义字段。");
+                        return;
+                    }
+                    let id = seq.get_untracked();
+                    seq.set(id + 1);
+                    fields.update(|v| v.push((id, CustomField::default())));
+                })),
+        )
+        .child(rows)
+}
+fn generator(st: Store, pass: Signal<String>) -> View {
+    let shown = signal(false);
+    let len = signal(24usize);
+    let symbols = signal(true);
+    let tools = move || {
+        row()
+            .child(action(
+                move || format!("长度：{} 位", len.get()),
+                false,
+                move || {
+                    len.set(match len.get_untracked() {
+                        16 => 24,
+                        24 => 32,
+                        _ => 16,
+                    })
+                },
+            ))
+            .child(action(
+                move || {
+                    if symbols.get() {
+                        "符号：开"
+                    } else {
+                        "符号：关"
+                    }
+                },
+                false,
+                move || symbols.set(!symbols.get_untracked()),
+            ))
+            .child(action("生成并填入", true, move || {
+                pass.set(generate(len.get_untracked(), symbols.get_untracked()));
+                st.say("已生成密码，保存后生效。");
+            }))
+    };
+    view()
+        .gap_2()
+        .child(row().child(action("密码生成器", false, move || {
+            shown.set(!shown.get_untracked())
+        })))
+        .child(when(
+            move || shown.get(),
+            move || {
+                card()
+                    .child(label("生成后替换当前草稿中的密码。", 13., MUTED))
+                    .child(tools())
+            },
+        ))
+}

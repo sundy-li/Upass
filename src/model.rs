@@ -1,0 +1,283 @@
+pub use crate::otp::totp;
+use chrono::Utc;
+use rand::{Rng, rngs::OsRng, seq::SliceRandom};
+use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize, ZeroizeOnDrop};
+
+pub type Result<T> = std::result::Result<T, &'static str>;
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+    #[default]
+    Login,
+    Card,
+    Note,
+}
+impl Kind {
+    pub const ALL: [Self; 3] = [Self::Login, Self::Card, Self::Note];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Login => "登录项目",
+            Self::Card => "银行卡",
+            Self::Note => "安全笔记",
+        }
+    }
+    pub fn account(self) -> &'static str {
+        match self {
+            Self::Card => "持卡人",
+            _ => "用户名",
+        }
+    }
+    pub fn secret(self) -> &'static str {
+        match self {
+            Self::Card => "卡号",
+            _ => "密码",
+        }
+    }
+    pub fn extra(self) -> &'static str {
+        match self {
+            Self::Card => "有效期",
+            _ => "网站",
+        }
+    }
+}
+#[derive(Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct CustomField {
+    pub name: String,
+    pub value: String,
+}
+#[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct Entry {
+    pub id: u64,
+    #[zeroize(skip)]
+    pub kind: Kind,
+    pub title: String,
+    pub account: String,
+    pub secret: String,
+    pub extra: String,
+    pub otp: String,
+    pub tags: String,
+    pub notes: String,
+    #[serde(default)]
+    pub custom: Vec<CustomField>,
+    pub favorite: bool,
+    pub trashed: bool,
+    pub updated: i64,
+}
+impl Entry {
+    pub fn blank(kind: Kind) -> Self {
+        let mut e = Self::default();
+        e.id = OsRng.r#gen();
+        e.kind = kind;
+        e
+    }
+    pub fn matches(&self, q: &str) -> bool {
+        let q = q.trim().to_lowercase();
+        [&self.title, &self.account, &self.extra, &self.tags]
+            .iter()
+            .any(|v| v.to_lowercase().contains(&q))
+    }
+    pub fn validate(&self) -> Result<()> {
+        if self.title.trim().is_empty() {
+            return Err("请为条目填写名称。");
+        }
+        if [
+            &self.title,
+            &self.account,
+            &self.extra,
+            &self.tags,
+            &self.secret,
+            &self.otp,
+        ]
+        .iter()
+        .any(|x| x.len() > 8192)
+            || self.notes.len() > 131072
+        {
+            return Err("字段过长，请缩短后保存。");
+        }
+        if self.custom.len() > 64
+            || self
+                .custom
+                .iter()
+                .any(|f| f.name.trim().is_empty() || f.name.len() > 256 || f.value.len() > 8192)
+        {
+            return Err("自定义字段最多 64 项，每项需有名称且值不得超过 8 KiB。");
+        }
+        if !self.otp.is_empty() {
+            totp(&self.otp, 0)?;
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Records {
+    pub entries: Vec<Entry>,
+}
+impl Records {
+    pub fn get(&self, id: u64) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.id == id)
+    }
+    pub fn put(&mut self, mut e: Entry) -> Result<()> {
+        e.title = e.title.trim().to_string();
+        e.validate()?;
+        e.updated = Utc::now().timestamp();
+        if let Some(old) = self.entries.iter_mut().find(|p| p.id == e.id) {
+            *old = e;
+        } else {
+            if self.entries.len() >= 10_000 {
+                return Err("保管库已达到 10,000 个条目上限。");
+            }
+            self.entries.push(e);
+        }
+        Ok(())
+    }
+    pub fn risk_ids(&self) -> std::collections::HashSet<u64> {
+        let mut counts = std::collections::HashMap::<&str, usize>::new();
+        let logins = || {
+            self.entries
+                .iter()
+                .filter(|e| e.kind == Kind::Login && !e.trashed)
+        };
+        for e in logins() {
+            *counts.entry(e.secret.as_str()).or_default() += 1;
+        }
+        logins()
+            .filter(|e| e.secret.chars().count() < 12 || counts[e.secret.as_str()] > 1)
+            .map(|e| e.id)
+            .collect()
+    }
+    pub fn risk(&self, e: &Entry) -> Option<&'static str> {
+        if e.kind != Kind::Login || e.trashed {
+            return None;
+        }
+        if e.secret.is_empty() {
+            return Some("未设置密码");
+        }
+        if self
+            .entries
+            .iter()
+            .any(|o| o.id != e.id && !o.trashed && o.kind == Kind::Login && o.secret == e.secret)
+        {
+            Some("密码重复使用")
+        } else if e.secret.chars().count() < 12 {
+            Some("密码少于 12 位")
+        } else {
+            None
+        }
+    }
+    pub fn demo() -> Self {
+        let mut s = Self::default();
+        for (kind, title, user, secret, extra, tag, note, fav) in [
+            (
+                Kind::Login,
+                "Arc 工作空间",
+                "studio@example.test",
+                "demo-only-short",
+                "arc.example.test",
+                "工作, 设计",
+                "设计小组的共享工作空间。此条目只用于演示。",
+                true,
+            ),
+            (
+                Kind::Login,
+                "Git 仓库",
+                "lin@example.test",
+                "Sample-only-a3D!v9Fg",
+                "git.example.test",
+                "开发",
+                "",
+                true,
+            ),
+            (
+                Kind::Note,
+                "工作室 Wi-Fi",
+                "",
+                "",
+                "",
+                "工作",
+                "访客网络：Studio Guest\n演示口令：demo-studio-guest",
+                false,
+            ),
+            (
+                Kind::Card,
+                "旅行备用卡",
+                "LIN",
+                "0000 0000 0000 0000",
+                "12/30",
+                "旅行",
+                "虚拟示例，不可支付。",
+                false,
+            ),
+            (
+                Kind::Login,
+                "邮箱",
+                "lin@example.test",
+                "demo-mail",
+                "mail.example.test",
+                "个人",
+                "",
+                false,
+            ),
+        ] {
+            let mut e = Entry::blank(kind);
+            e.title = title.into();
+            e.account = user.into();
+            e.secret = secret.into();
+            e.extra = extra.into();
+            e.tags = tag.into();
+            e.notes = note.into();
+            e.favorite = fav;
+            if title.starts_with("Arc") {
+                e.otp = "JBSWY3DPEHPK3PXP".into();
+            }
+            s.put(e).unwrap();
+        }
+        s
+    }
+}
+/// Only an explicit user action can open a website; never pass arbitrary schemes to macOS.
+pub fn website(value: &str) -> Option<String> {
+    let s = value.trim();
+    if s.is_empty() || s.chars().any(|c| c.is_control() || c.is_whitespace()) || s.contains('\\') {
+        return None;
+    }
+    let url = if s.contains("://") {
+        url::Url::parse(s).ok()?
+    } else {
+        if s.contains(':') || s.starts_with('/') || !s.contains('.') {
+            return None;
+        }
+        url::Url::parse(&format!("https://{s}")).ok()?
+    };
+    (matches!(url.scheme(), "https" | "http")
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then(|| url.to_string())
+}
+pub fn generate(len: usize, symbols: bool) -> String {
+    let groups: &[&[u8]] = if symbols {
+        &[
+            b"ABCDEFGHJKLMNPQRSTUVWXYZ",
+            b"abcdefghijkmnopqrstuvwxyz",
+            b"23456789",
+            b"!#$%&()*+-=?@^",
+        ]
+    } else {
+        &[
+            b"ABCDEFGHJKLMNPQRSTUVWXYZ",
+            b"abcdefghijkmnopqrstuvwxyz",
+            b"23456789",
+        ]
+    };
+    let pool = groups.concat();
+    let mut rng = OsRng;
+    let mut out: Vec<u8> = groups
+        .iter()
+        .map(|g| *g.choose(&mut rng).unwrap())
+        .collect();
+    while out.len() < len.clamp(12, 64) {
+        out.push(*pool.choose(&mut rng).unwrap());
+    }
+    out.shuffle(&mut rng);
+    String::from_utf8(out).unwrap()
+}

@@ -1,0 +1,11 @@
+import { open, test } from "nsh/test";
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`preview ${colorScheme}`, async () => {
+    const app = await open(".", {width: 1040, height: 700, colorScheme});
+    await app.waitFor("体验演示库");
+    await app.screenshot(`docs/${colorScheme}-welcome.png`);
+    await app.press("体验演示库");
+    await app.waitFor("复制验证码");
+    await app.screenshot(`docs/${colorScheme}-vault.png`);
+  });
+}

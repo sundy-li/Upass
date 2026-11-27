@@ -1,0 +1,74 @@
+mod browser;
+mod editor;
+mod gate;
+#[cfg(test)]
+mod import_tests;
+mod library;
+mod migration;
+mod model;
+mod otp;
+mod privacy;
+mod settings;
+mod state;
+#[cfg(test)]
+mod tests;
+mod ui;
+mod vault;
+use nsh_core::prelude::*;
+use state::{Page, Store};
+use std::time::Duration;
+#[native_module("upass/native")]
+fn native(registry: &mut Registry) {
+    registry.register::<App>();
+}
+/// Upass 的原生 macOS 保管库窗口。
+#[component]
+pub fn App() -> impl IntoElement {
+    let st = Store::new();
+    privacy::start();
+    set_interval(Duration::from_secs(1), move || {
+        if privacy::expired() && st.session.with_untracked(Option::is_some) {
+            st.lock();
+        }
+    });
+    let workspace = move || {
+        on_key("mod+l", move |_| st.lock());
+        view()
+            .flex_1()
+            .child(dynamic(move || match st.page.get() {
+                Page::Browse => browser::browse(st).into_element(),
+                Page::Edit(id) => editor::editor(st, id).into_element(),
+                Page::Settings => settings::settings(st).into_element(),
+                Page::Rekey => settings::rekey(st).into_element(),
+            }))
+            .child(
+                ui::row()
+                    .h(px(28.))
+                    .px_3()
+                    .bg(ui::CARD)
+                    .border_t_1()
+                    .border_color(ui::LINE)
+                    .justify_between()
+                    .child(ui::label(
+                        move || {
+                            let msg = st.message.get();
+                            if msg.is_empty() {
+                                if st.read(|s| s.is_demo()) {
+                                    "演示模式 · 不写入磁盘".into()
+                                } else {
+                                    "本机保管库 · 加密存储".into()
+                                }
+                            } else {
+                                msg
+                            }
+                        },
+                        12.,
+                        ui::GREEN,
+                    ))
+                    .child(ui::label("⌘F 搜索     ⌘N 新建     ⌘L 锁定", 11., ui::MUTED)),
+            )
+    };
+    view().flex_1().bg(ui::PAPER).child(
+        when(move || st.session.with(Option::is_some), workspace).otherwise(move || gate::gate(st)),
+    )
+}

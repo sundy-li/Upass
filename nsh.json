@@ -1,0 +1,5 @@
+{
+  "name":"Upass", "id":"app.upass.desktop", "version":"0.1.0", "build":1,
+  "icon":"assets/icon.png", "appearance":"system", "rust":".", "root":"App",
+  "window":{"title":"Upass","defaultSize":{"width":1040,"height":700},"minSize":{"width":890,"height":570}}
+}

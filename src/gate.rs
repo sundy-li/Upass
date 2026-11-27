@@ -1,0 +1,253 @@
+use crate::{
+    state::Store,
+    ui::*,
+    vault::{self, Session},
+};
+use nsh_core::{
+    file_dialog::{FileFilter, OpenDialog},
+    prelude::*,
+};
+use std::path::PathBuf;
+use zeroize::Zeroizing;
+
+fn choose(st: Store, choosing: Signal<bool>, restore: Signal<Option<PathBuf>>) -> View {
+    let root = st.root.get_untracked();
+    let name = signal(String::new());
+    let err = signal(String::new());
+    let select = move |n: String| {
+        restore.set(None);
+        st.vault_name.set(n);
+        choosing.set(false);
+    };
+    let mut v = view()
+        .w_full()
+        .max_w(px(430.))
+        .gap_3()
+        .child(over("LIBRARY   /   本机目录"))
+        .child(title("选择保管库", 27.))
+        .child(label(
+            "每个库使用独立的主密码。库名用于查找，不会加密。",
+            14.,
+            MUTED,
+        ));
+    if let Ok(r) = &root {
+        for n in crate::library::names(r) {
+            let t = n.clone();
+            v = v.child(action(t, false, move || select(n.clone())));
+        }
+    }
+    v.child(named("新保管库名称", field("例如：工作资料", name, false)))
+        .child(label(move || err.get(), 12., ALERT))
+        .child(
+            row()
+                .child(action("新建独立库", true, move || {
+                    let n = name.get_untracked();
+                    let n = n.trim();
+                    let r = root
+                        .as_ref()
+                        .map_err(|e| *e)
+                        .and_then(|r| crate::library::path(r, n));
+                    match r {
+                        Ok(p) if !vault::exists(&p) && n != crate::library::PERSONAL => {
+                            select(n.to_owned())
+                        }
+                        Ok(_) => err.set("名称已存在，请选择已有保管库。".into()),
+                        Err(m) => err.set(m.into()),
+                    }
+                }))
+                .child(action("返回", false, move || choosing.set(false))),
+        )
+}
+pub fn gate(st: Store) -> impl IntoElement {
+    let choosing = signal(false);
+    let restore = signal(None::<PathBuf>);
+    let cover = view()
+        .w(px(332.))
+        .h_full()
+        .bg(RAIL)
+        .p_8()
+        .justify_between()
+        .child(
+            row()
+                .child(mark(36.))
+                .child(label("Upass", 24., CREAM).font_weight(FontWeight::BOLD)),
+        )
+        .child(
+            view()
+                .gap_4()
+                .child(illustration(include_str!("../assets/dial.svg"), 268., 214.))
+                .child(label("私人保管库", 32., CREAM).font_weight(FontWeight::BOLD))
+                .child(label("你的密码，只留在你的设备上。", 14., MINT)),
+        )
+        .child(label("UPASS   /   LOCAL EDITION     01", 11., BRASS).letter_spacing(px(1.4)));
+    let form = dynamic(move || {
+        if choosing.get() {
+            return choose(st, choosing, restore);
+        }
+        let vault_name = st.vault_name.get();
+        let dir = st
+            .root
+            .get_untracked()
+            .and_then(|r| crate::library::path(&r, &vault_name));
+        let exists = dir.as_ref().is_ok_and(|d| vault::exists(d));
+        let file = restore.get();
+        let is_restore = file.is_some();
+        let new = !exists && !is_restore;
+        let pass = signal(String::new());
+        let confirm = signal(String::new());
+        let err = signal(String::new());
+        let dir = dir.clone();
+        let submit = move || {
+            let action = || {
+                let d = dir.as_ref().map_err(|e| *e)?;
+                let password = Zeroizing::new(pass.get_untracked());
+                if new {
+                    vault::check_new(&password, &confirm.get_untracked())?;
+                    Session::create(d, &password)
+                } else if let Some(p) = &file {
+                    Session::restore(d, p, &password)
+                } else {
+                    Session::unlock(d, &password)
+                }
+            };
+            match action() {
+                Ok(s) => {
+                    pass.set(String::new());
+                    confirm.set(String::new());
+                    st.begin(s);
+                }
+                Err(e) => err.set(e.into()),
+            }
+        };
+        let submit = std::rc::Rc::new(submit);
+        let enter = submit.clone();
+        let enter2 = submit.clone();
+        let mut f = view()
+            .w_full()
+            .max_w(px(430.))
+            .gap_4()
+            .child(over(if new {
+                "01    /    SETUP"
+            } else if is_restore {
+                "01    /    RECOVERY"
+            } else {
+                "01    /    UNLOCK"
+            }))
+            .child(title(
+                if new {
+                    "创建你的保管库"
+                } else if is_restore {
+                    "恢复加密备份"
+                } else {
+                    "欢迎回来"
+                },
+                32.,
+            ))
+            .child(label(
+                if new {
+                    "设置一个只有你知道的主密码。无需注册，也没有找回密码的后门。"
+                } else if is_restore {
+                    "输入创建备份时的主密码。验证成功后才会写入本机。"
+                } else {
+                    "输入主密码，解锁这台 Mac 上的私人保管库。"
+                },
+                14.,
+                MUTED,
+            ))
+            .child(named(
+                "主密码",
+                field(
+                    if new {
+                        "至少 12 个字符"
+                    } else {
+                        "输入主密码"
+                    },
+                    pass,
+                    true,
+                )
+                .auto_focus(true)
+                .on_submit(move |_: &str| enter()),
+            ));
+        #[cfg(debug_assertions)]
+        if std::env::var_os("UPASS_QA_ROOT").is_some() {
+            f = f.child(label("隔离测试目录", 12., MUTED));
+        }
+        if new {
+            f = f.child(named(
+                "确认主密码",
+                field("再次输入主密码", confirm, true).on_submit(move |_: &str| enter2()),
+            ));
+        }
+        f = f
+            .child(when(
+                move || !err.get().is_empty(),
+                move || label(move || err.get(), 13., ALERT),
+            ))
+            .child(action(
+                if new {
+                    "创建保管库"
+                } else if is_restore {
+                    "验证并恢复"
+                } else {
+                    "解锁保管库"
+                },
+                true,
+                move || submit(),
+            ))
+            .child(
+                row()
+                    .child(action("体验演示库", false, move || {
+                        st.begin(Session::demo())
+                    }))
+                    .child(if is_restore {
+                        action("返回创建", false, move || restore.set(None)).into_element()
+                    } else if new {
+                        action("从备份恢复", false, move || {
+                            spawn(async move {
+                                match pick_paths(
+                                    OpenDialog::files()
+                                        .filter(FileFilter::new("Upass 加密备份", ["upass"])),
+                                )
+                                .await
+                                {
+                                    Ok(Some(mut v)) => {
+                                        if let Some(p) = v.pop() {
+                                            restore.try_set(Some(p));
+                                        }
+                                    }
+                                    Ok(None) => {}
+                                    Err(_) => {
+                                        err.try_set("无法打开文件选择器。".into());
+                                    }
+                                }
+                            });
+                        })
+                        .into_element()
+                    } else {
+                        view().into_element()
+                    }),
+            );
+        f.child(
+            row()
+                .child(
+                    label(format!("当前：{vault_name}"), 12., MUTED)
+                        .flex_1()
+                        .number_of_lines(1),
+                )
+                .child(action("切换或新建库", false, move || {
+                    choosing.set(true)
+                })),
+        )
+        .child(label("Argon2id   /   AES-256-GCM", 11., MUTED).letter_spacing(px(0.8)))
+    });
+    view().flex_1().flex_row().bg(PAPER).child(cover).child(
+        scroll().flex_1().child(
+            view()
+                .min_h(px(548.))
+                .justify_center()
+                .items_center()
+                .p_8()
+                .child(form),
+        ),
+    )
+}

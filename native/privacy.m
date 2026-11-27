@@ -1,0 +1,147 @@
+#import <AppKit/AppKit.h>
+#import <stdatomic.h>
+// AppKit pasteboard and event observations stay on the main queue; NSH runs
+// its state machine on a separate engine thread. Never read someone else's
+// pasteboard.
+// The test binary substitutes a private pasteboard; no QA step reads or writes
+// the user's clipboard.
+static NSPasteboard *board(void) {
+#ifdef UPASS_NATIVE_QA
+  static NSPasteboard *isolated;
+  if (!isolated)
+    isolated = [NSPasteboard pasteboardWithUniqueName];
+  return isolated;
+#else
+  return NSPasteboard.generalPasteboard;
+#endif
+}
+static NSInteger owned = -1;
+static _Atomic(bool) mustLock = false;
+static _Atomic(unsigned long long) lastInput = 0;
+static unsigned long long nowSeconds(void) {
+  return (unsigned long long)NSProcessInfo.processInfo.systemUptime;
+}
+static void clearOwned(void) {
+  if (owned >= 0 && board().changeCount == owned)
+    [board() clearContents];
+  owned = -1;
+}
+void up_privacy_start(void) {
+  if (!NSThread.isMainThread) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      up_privacy_start();
+    });
+    return;
+  }
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    lastInput = nowSeconds();
+    [NSEvent
+        addLocalMonitorForEventsMatchingMask:(NSEventMaskKeyDown |
+                                              NSEventMaskLeftMouseDown |
+                                              NSEventMaskScrollWheel |
+                                              NSEventMaskRightMouseDown)
+                                     handler:^NSEvent *(NSEvent *e) {
+                                       unsigned long long now = nowSeconds();
+                                       unsigned long long prev =
+                                           atomic_exchange(&lastInput, now);
+                                       if (now >= prev + 300)
+                                         atomic_store(&mustLock, true);
+                                       return e;
+                                     }];
+    void (^lock)(NSNotification *) = ^(NSNotification *__unused n) {
+      atomic_store(&mustLock, true);
+      clearOwned();
+    };
+    NSNotificationCenter *workspace =
+        NSWorkspace.sharedWorkspace.notificationCenter;
+    for (NSString *name in @[
+           NSWorkspaceWillSleepNotification,
+           NSWorkspaceScreensDidSleepNotification,
+           NSWorkspaceSessionDidResignActiveNotification
+         ])
+      [workspace addObserverForName:name
+                             object:nil
+                              queue:NSOperationQueue.mainQueue
+                         usingBlock:lock];
+    [NSDistributedNotificationCenter.defaultCenter
+        addObserverForName:@"com.apple.screenIsLocked"
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:lock];
+    [NSNotificationCenter.defaultCenter
+        addObserverForName:NSApplicationWillTerminateNotification
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *__unused n) {
+                  clearOwned();
+                }];
+    [NSNotificationCenter.defaultCenter
+        addObserverForName:NSWindowWillCloseNotification
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *n) {
+                  if ([[(NSWindow *)n.object title] isEqualToString:@"Upass"])
+                    clearOwned();
+                }];
+    [NSNotificationCenter.defaultCenter
+        addObserverForName:NSWindowDidBecomeKeyNotification
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *n) {
+                  NSWindow *w = n.object;
+                  if ([w.title isEqualToString:@"Upass"]) {
+                    w.contentMinSize = NSMakeSize(890, 570);
+                    [w setRestorable:NO];
+                  }
+                }];
+  });
+}
+bool up_should_lock(void) {
+  return atomic_exchange(&mustLock, false) ||
+         (nowSeconds() >= atomic_load(&lastInput) + 300);
+}
+void up_touch(void) { lastInput = nowSeconds(); }
+bool up_copy(const unsigned char *bytes, size_t length) {
+  __block bool ok = false;
+  void (^work)(void) = ^{
+    @autoreleasepool {
+      NSString *s = [[NSString alloc] initWithBytes:bytes
+                                             length:length
+                                           encoding:NSUTF8StringEncoding];
+      if (!s)
+        return;
+      if (atomic_load(&mustLock) ||
+          nowSeconds() >= atomic_load(&lastInput) + 300)
+        return;
+      NSPasteboard *pb = board();
+      [pb prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
+      NSPasteboardItem *item = [NSPasteboardItem new];
+      [item setString:s forType:NSPasteboardTypeString];
+      [item setData:[NSData data] forType:@"org.nspasteboard.ConcealedType"];
+      [item setData:[NSData data] forType:@"org.nspasteboard.TransientType"];
+      ok = [pb writeObjects:@[ item ]];
+      if (!ok)
+        return;
+      NSInteger version = owned = pb.changeCount;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC),
+                     dispatch_get_main_queue(), ^{
+                       if (owned == version)
+                         clearOwned();
+                     });
+    }
+  };
+  if (NSThread.isMainThread)
+    work();
+  else
+    dispatch_sync(dispatch_get_main_queue(), work);
+  return ok;
+}
+void up_clear(void) {
+  if (NSThread.isMainThread)
+    clearOwned();
+  else
+    dispatch_async(dispatch_get_main_queue(), ^{
+      clearOwned();
+    });
+}
