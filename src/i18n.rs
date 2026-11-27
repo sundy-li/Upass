@@ -188,8 +188,8 @@ pub fn tr(s: &str) -> &str {
         "选择 JSON 并预览" => "Choose JSON and preview",
         "取消导入" => "Cancel import",
         "确认导入" => "Confirm import",
-        "附加文本字段保存为自定义保密字段。附件、文件夹、历史记录不在导入范围。" => {
-            "Additional text is saved as custom secret fields. Attachments, folders and history are not imported."
+        "标签随条目导入，嵌套文件夹转为路径标签。附件和历史记录不导入。" => {
+            "Tags stay with their items; nested folders become path tags. Attachments and history are not imported."
         }
         "更改并锁定" => "Change and lock",
         "只更新本机保管库，不会更新此前的加密备份。完成后请使用新主密码重新解锁。" => {
@@ -298,6 +298,43 @@ pub fn tr(s: &str) -> &str {
         "请选择普通 JSON 文件。" => "Choose a regular JSON file.",
         "读取失败，尚未导入。" => "Read failed. Nothing was imported.",
         "导入文件超过 16 MiB 上限。" => "Import file exceeds the 16 MiB limit.",
+        "电子邮箱" => "Email",
+        "银行账户" => "Bank accounts",
+        "身份证件" => "Identity documents",
+        "软件许可" => "Software licenses",
+        "无线网络" => "Wi-Fi",
+        "服务器" => "Servers",
+        "账户名" => "Account name",
+        "持有人" => "Holder",
+        "注册人" => "Registered to",
+        "网络名称" => "Network name",
+        "邮件地址" => "Email address",
+        "账户号码" => "Account number",
+        "证件号码" => "Document number",
+        "许可密钥" => "License key",
+        "开户银行" => "Bank",
+        "发行商" => "Publisher",
+        "安全类型" => "Security type",
+        "主机地址" => "Host address",
+        "合并" => "Merge",
+        "覆盖" => "Replace",
+        "另存" => "Keep both",
+        "确认覆盖并导入" => "Replace and import",
+        "补全空字段，合并标签与备注。冲突值存为保密字段；不同类型另存。" => {
+            "Fill empty fields and combine tags and notes. Conflicting values are kept as secret fields; different types stay separate."
+        }
+        "用导入条目替换同名条目的全部字段和标签。建议先备份。" => {
+            "Replace all fields and tags of matching items with the imported data. Back up first."
+        }
+        "保留原条目，导入为独立条目。" => {
+            "Keep the original and add a separate item."
+        }
+        "无法解析标签引用，尚未导入。" => {
+            "Unsupported tag or folder reference. Nothing was imported."
+        }
+        "保管库已变化，请重新预览导入。" => {
+            "Vault changed. Preview the import again."
+        }
         _ => s,
     }
 }

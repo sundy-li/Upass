@@ -1,12 +1,29 @@
 //! Import the items/fields subset of an Enpass 6 plaintext JSON export.
 //! A preview owns the parsed entries, so confirmation cannot read a different file.
-use crate::model::{CustomField, Entry, Kind, Records, Result, totp};
+use crate::{
+    enpass_tags::Catalog,
+    model::{CustomField, Entry, Kind, Records, Result, join_tags, totp},
+};
 use serde_json::Value;
-use std::{collections::HashSet, fs::File, io::Read, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    fs::File,
+    io::Read,
+    path::Path,
+};
 use zeroize::Zeroizing;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Policy {
+    Merge,
+    Replace,
+    Separate,
+}
 pub struct Import {
-    entries: Vec<Entry>,
+    entries: Vec<(Entry, Option<u64>)>,
+    pub labels: Vec<String>,
+    pub conflicts: usize,
+    pub ambiguous: usize,
     pub trash: usize,
     pub duplicates: usize,
 }
@@ -14,12 +31,71 @@ impl Import {
     pub fn len(&self) -> usize {
         self.entries.len()
     }
-    pub fn apply(&self, doc: &mut Records) -> Result<()> {
-        for e in &self.entries {
-            doc.put(e.clone())?;
+    /// Called inside Session::transact: no partial writes if a merged field exceeds vault limits.
+    pub fn apply(&self, doc: &mut Records, policy: Policy) -> Result<()> {
+        if doc.labels.len() + self.labels.len() > 1024 {
+            return Err("已达到 1024 个独立标签的上限。");
+        }
+        doc.labels.extend(self.labels.iter().cloned());
+        for (e, target) in &self.entries {
+            let mut next = e.clone();
+            if let Some(id) = target
+                && policy != Policy::Separate
+            {
+                let local = doc
+                    .get(*id)
+                    .filter(|x| !x.trashed)
+                    .ok_or("保管库已变化，请重新预览导入。");
+                let local = local?;
+                match policy {
+                    Policy::Replace => next.id = *id,
+                    Policy::Merge if local.kind == e.kind => next = merge(local, e),
+                    _ => {}
+                }
+            }
+            doc.put(next)?;
         }
         Ok(())
     }
+}
+fn merge(local: &Entry, incoming: &Entry) -> Entry {
+    let mut e = local.clone();
+    e.tags = join_tags(&format!("{}, {}", local.tags, incoming.tags));
+    e.favorite |= incoming.favorite;
+    let mut extras = incoming.custom.clone();
+    for (dst, src, name) in [
+        (&mut e.account, &incoming.account, e.kind.account()),
+        (&mut e.secret, &incoming.secret, e.kind.secret()),
+        (&mut e.extra, &incoming.extra, e.kind.extra()),
+        (&mut e.otp, &incoming.otp, "TOTP"),
+    ] {
+        if dst.is_empty() {
+            dst.clone_from(src)
+        } else if !src.is_empty() && src != dst {
+            extras.push(CustomField {
+                name: format!("Enpass · {name}"),
+                value: src.clone(),
+            })
+        }
+    }
+    for f in extras {
+        if !e.custom.contains(&f) {
+            e.custom.push(f)
+        }
+    }
+    if e.notes.is_empty() {
+        e.notes.clone_from(&incoming.notes)
+    } else if !incoming.notes.is_empty()
+        && e.notes != incoming.notes
+        && !e
+            .notes
+            .split("\n\n── Enpass ──\n\n")
+            .any(|n| n == incoming.notes)
+    {
+        e.notes.push_str("\n\n── Enpass ──\n\n");
+        e.notes.push_str(&incoming.notes)
+    }
+    e
 }
 fn on(v: &Value) -> bool {
     v.as_bool() == Some(true) || v.as_i64() == Some(1) || matches!(v.as_str(), Some("1" | "true"))
@@ -33,7 +109,7 @@ fn normalized(s: &str) -> String {
         .flat_map(char::to_lowercase)
         .collect()
 }
-fn extract(v: &Value) -> Result<Entry> {
+fn extract(v: &Value, catalog: &Catalog) -> Result<Entry> {
     if !v.is_object() {
         return Err("导出文件中包含无法读取的条目，尚未导入。");
     }
@@ -48,14 +124,40 @@ fn extract(v: &Value) -> Result<Entry> {
             )
         })
     });
-    let kind = if cat.contains("credit") || cat.contains("card") || template.contains("creditcard")
-    {
-        Kind::Card
-    } else if cat.contains("login") || template.contains("login") || has_login {
-        Kind::Login
-    } else {
-        Kind::Note
-    };
+    let hints = [template.as_str(), cat.as_str()];
+    let kind = hints
+        .iter()
+        .find_map(|h| {
+            for (keys, k) in [
+                (
+                    &[
+                        "passport",
+                        "identity",
+                        "driverlicense",
+                        "drivinglicense",
+                        "nationalid",
+                    ][..],
+                    Kind::Identity,
+                ),
+                (&["email", "mailaccount"], Kind::Email),
+                (&["wifi", "wireless", "router"], Kind::Wireless),
+                (&["license", "licence"], Kind::License),
+                (
+                    &["creditcard", "debitcard", "paymentcard", "credit", "card"],
+                    Kind::Card,
+                ),
+                (&["bankaccount", "bank"], Kind::Bank),
+                (&["server", "database", "ssh"], Kind::Server),
+                (&["login", "password"], Kind::Login),
+                (&["securenote", "note"], Kind::Note),
+            ] {
+                if keys.iter().any(|key| h.contains(key)) {
+                    return Some(k);
+                }
+            }
+            None
+        })
+        .unwrap_or(if has_login { Kind::Login } else { Kind::Note });
     let mut e = Entry::blank(kind);
     e.title = str_at(v, "title").trim().to_string();
     if e.title.is_empty() {
@@ -63,13 +165,7 @@ fn extract(v: &Value) -> Result<Entry> {
     }
     e.favorite = on(&v["favorite"]);
     e.notes = str_at(v, "note").to_owned();
-    if let Some(tags) = v["tags"].as_array() {
-        e.tags = tags
-            .iter()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join(", ");
-    }
+    e.tags = catalog.tags(v)?;
     if let Some(fs) = fields {
         for f in fs {
             let Some(value) = f["value"].as_str() else {
@@ -87,23 +183,27 @@ fn extract(v: &Value) -> Result<Entry> {
             let secret = on(&f["sensitive"]);
             let safe = !secret;
             match kind {
-                Kind::Login if typ == "password" && e.secret.is_empty() => e.secret = value.into(),
-                Kind::Login
-                    if safe
-                        && e.account.is_empty()
-                        && (matches!(typ.as_str(), "username" | "email")
-                            || matches!(
-                                label.as_str(),
-                                "username" | "email" | "用户名" | "邮箱"
-                            )) =>
+                k if (k.credentials() || k == Kind::Wireless)
+                    && typ == "password"
+                    && e.secret.is_empty() =>
+                {
+                    e.secret = value.into()
+                }
+                k if k.credentials()
+                    && safe
+                    && e.account.is_empty()
+                    && (matches!(typ.as_str(), "username" | "email")
+                        || matches!(label.as_str(), "username" | "email" | "用户名" | "邮箱")) =>
                 {
                     e.account = value.into()
                 }
-                Kind::Login if safe && e.extra.is_empty() && typ == "url" => e.extra = value.into(),
-                Kind::Login
-                    if e.otp.is_empty()
-                        && matches!(typ.as_str(), "totp" | "otp")
-                        && totp(value, 0).is_ok() =>
+                k if k.credentials() && safe && e.extra.is_empty() && typ == "url" => {
+                    e.extra = value.into()
+                }
+                k if k.credentials()
+                    && e.otp.is_empty()
+                    && matches!(typ.as_str(), "totp" | "otp")
+                    && totp(value, 0).is_ok() =>
                 {
                     e.otp = value.into()
                 }
@@ -128,6 +228,29 @@ fn extract(v: &Value) -> Result<Entry> {
                 {
                     e.extra = value.into()
                 }
+                Kind::Wireless
+                    if safe
+                        && e.account.is_empty()
+                        && matches!(label.as_str(), "ssid" | "networkname" | "网络名称") =>
+                {
+                    e.account = value.into()
+                }
+                Kind::License | Kind::Bank | Kind::Identity
+                    if e.secret.is_empty()
+                        && matches!(
+                            label.as_str(),
+                            "licensekey"
+                                | "registrationcode"
+                                | "accountnumber"
+                                | "passportnumber"
+                                | "idnumber"
+                                | "证件号码"
+                                | "账户号码"
+                                | "许可密钥"
+                        ) =>
+                {
+                    e.secret = value.into()
+                }
                 _ => e.custom.push(CustomField {
                     name: if key.trim().is_empty() { "字段" } else { key }.into(),
                     value: value.into(),
@@ -139,9 +262,10 @@ fn extract(v: &Value) -> Result<Entry> {
     Ok(e)
 }
 // Borrow fields rather than retain another plaintext representation for deduplication.
-fn signature(e: &Entry) -> (u8, [&str; 7], &[CustomField]) {
+fn signature(e: &Entry) -> (u8, bool, [&str; 7], &[CustomField]) {
     (
         e.kind as u8,
+        e.favorite,
         [
             &e.title, &e.account, &e.secret, &e.extra, &e.otp, &e.tags, &e.notes,
         ],
@@ -158,6 +282,7 @@ pub fn parse(bytes: &[u8], existing: &Records) -> Result<Import> {
     if items.len() > 10_000 {
         return Err("一次最多导入 10,000 个条目。");
     }
+    let catalog = Catalog::read(&v)?;
     let mut trash = 0;
     let mut parsed = Vec::new();
     for item in items {
@@ -165,7 +290,7 @@ pub fn parse(bytes: &[u8], existing: &Records) -> Result<Import> {
             trash += 1;
             continue;
         }
-        parsed.push(extract(item)?);
+        parsed.push(extract(item, &catalog)?);
     }
     let mut known: HashSet<_> = existing
         .entries
@@ -174,7 +299,15 @@ pub fn parse(bytes: &[u8], existing: &Records) -> Result<Import> {
         .map(signature)
         .collect();
     let mut duplicates = 0;
-    let entries = parsed
+    let title_key = |e: &Entry| e.title.trim().to_lowercase();
+    let mut counts = HashMap::new();
+    let mut in_file = HashSet::new();
+    for e in &parsed {
+        if in_file.insert(signature(e)) {
+            *counts.entry(title_key(e)).or_insert(0) += 1;
+        }
+    }
+    let unique: Vec<_> = parsed
         .iter()
         .filter(|e| {
             if known.insert(signature(e)) {
@@ -184,10 +317,42 @@ pub fn parse(bytes: &[u8], existing: &Records) -> Result<Import> {
                 false
             }
         })
-        .cloned()
+        .collect();
+    let mut local = HashMap::<String, Vec<u64>>::new();
+    for e in existing.entries.iter().filter(|e| !e.trashed) {
+        local.entry(title_key(e)).or_default().push(e.id);
+    }
+    let mut conflicts = 0;
+    let mut ambiguous = 0;
+    let entries = unique
+        .into_iter()
+        .map(|e| {
+            let key = title_key(e);
+            let target = match local.get(&key).map(Vec::as_slice) {
+                Some([id]) if counts[&key] == 1 => {
+                    conflicts += 1;
+                    Some(*id)
+                }
+                Some(_) => {
+                    ambiguous += 1;
+                    None
+                }
+                None => None,
+            };
+            (e.clone(), target)
+        })
+        .collect();
+    let known_labels: HashSet<_> = existing.labels.iter().map(|n| n.to_lowercase()).collect();
+    let labels = catalog
+        .labels
+        .into_iter()
+        .filter(|n| !known_labels.contains(&n.to_lowercase()))
         .collect();
     Ok(Import {
         entries,
+        labels,
+        conflicts,
+        ambiguous,
         trash,
         duplicates,
     })

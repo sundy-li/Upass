@@ -40,7 +40,7 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
             d.account = user.get_untracked();
             d.extra = site.get_untracked();
         }
-        if d.kind == Kind::Login {
+        if d.kind.credentials() {
             d.otp = otp.get_untracked();
         }
         if let Err(m) = d.validate() {
@@ -90,7 +90,7 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
                 ))
                 .child(action("保存条目", true, move || save())),
         );
-    let mut types = row().child(label("条目类型", 12., MUTED));
+    let mut types = row().flex_wrap().child(label("条目类型", 13., MUTED));
     for typ in Kind::ALL {
         if id.is_none() {
             types = types.child(dynamic(move || {
@@ -109,7 +109,18 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
             .gap_3()
             .child(field_row(kind.account(), field("账号或姓名", user, false)))
             .child(field_row(kind.secret(), field("保密字段", pass, true)))
-            .child(field_row(kind.extra(), field("网址或有效期", site, false)))
+            .child(field_row(
+                kind.extra(),
+                field(
+                    if matches!(kind, Kind::Login | Kind::Card) {
+                        "网址或有效期"
+                    } else {
+                        kind.extra()
+                    },
+                    site,
+                    false,
+                ),
+            ))
     });
     let form = view()
         .w_full()
@@ -123,7 +134,7 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
         .child(types)
         .child(details)
         .child(when(
-            move || k.get() == Kind::Login,
+            move || k.get().credentials(),
             move || {
                 view().gap_3().child(generator(st, pass)).child(named(
                     "动态验证码（选填，Base32 或 otpauth 链接）",
@@ -160,7 +171,7 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
 }
 fn field_row(title: &'static str, input: Input) -> View {
     row()
-        .child(label(title, 13., MUTED).w(px(if english() { 82. } else { 54. })))
+        .child(label(title, 13., MUTED).w(px(if english() { 112. } else { 70. })))
         .child(input.flex_1())
 }
 fn custom_fields(st: Store, fields: Signal<Vec<(usize, CustomField)>>) -> View {

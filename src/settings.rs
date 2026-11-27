@@ -51,29 +51,33 @@ fn appearance(st: Store) -> View {
             |p, v| p.mode = v,
         ))
         .child(line())
-        .child(choices(
-            st,
-            "浅色主题",
-            p.light,
-            &[
-                ("Upass", Light::Upass),
-                ("GitHub Light", Light::GitHub),
-                ("Solarized Light", Light::Solarized),
-            ],
-            |p, v| p.light = v,
-        ))
-        .child(line())
-        .child(choices(
-            st,
-            "深色主题",
-            p.dark,
-            &[
-                ("Upass", Dark::Upass),
-                ("Dracula", Dark::Dracula),
-                ("Nord", Dark::Nord),
-            ],
-            |p, v| p.dark = v,
-        ))
+        .child(dynamic(move || {
+            if p.mode == Mode::Dark || (p.mode == Mode::System && dark()) {
+                choices(
+                    st,
+                    "深色主题",
+                    p.dark,
+                    &[
+                        ("Upass", Dark::Upass),
+                        ("Dracula", Dark::Dracula),
+                        ("Nord", Dark::Nord),
+                    ],
+                    |p, v| p.dark = v,
+                )
+            } else {
+                choices(
+                    st,
+                    "浅色主题",
+                    p.light,
+                    &[
+                        ("Upass", Light::Upass),
+                        ("GitHub Light", Light::GitHub),
+                        ("Solarized Light", Light::Solarized),
+                    ],
+                    |p, v| p.light = v,
+                )
+            }
+        }))
         .child(line())
         .child(choices(
             st,
@@ -113,7 +117,9 @@ pub fn locked_settings(st: Store) -> impl IntoElement {
     )
 }
 fn importer(st: Store) -> View {
+    use migration::Policy;
     let preview = signal_with(None::<Rc<Import>>, SignalEquals::Never);
+    let policy = signal(Policy::Merge);
     let pick = move || {
         spawn(async move {
             let paths =
@@ -124,6 +130,7 @@ fn importer(st: Store) -> View {
                     if let Some(path) = paths.first() {
                         match st.read(|s| Some(migration::load(path, &s.data))) {
                             Some(Ok(i)) => {
+                                policy.try_set(Policy::Merge);
                                 preview.try_set(Some(Rc::new(i)));
                                 st.say("");
                             }
@@ -152,28 +159,78 @@ fn importer(st: Store) -> View {
                     count, p.duplicates, p.trash
                 )
             };
-            let mut actions = row().child(action("取消导入", false, move || preview.set(None)));
-            if count > 0 {
-                actions = actions.child(action("确认导入", true, move || {
-                    if st.mutate(|r| p.apply(r)) {
-                        preview.set(None);
-                        st.say(&if english() {
-                            format!("Imported {count} items.")
-                        } else {
-                            format!("已导入 {count} 个条目。")
-                        });
-                    }
-                }));
-            }
-            view()
+            let n = p.conflicts;
+            let a = p.ambiguous;
+            let t = p.labels.len();
+            let selected = policy.get();
+            let detail = if english() {
+                format!(
+                    "{n} title conflicts · {t} new catalog tags · {a} ambiguous matches kept separately"
+                )
+            } else {
+                format!("同名 {n} 项 · 新增独立标签 {t} 个 · 匹配不唯一 {a} 项（另存）")
+            };
+            let mut info = view()
                 .gap_2()
                 .child(label(summary, 14., GREEN))
-                .child(label(
-                    "附加文本字段保存为自定义保密字段。附件、文件夹、历史记录不在导入范围。",
-                    12.,
-                    MUTED,
-                ))
-                .child(actions)
+                .child(label(detail, 13., MUTED));
+            if n > 0 {
+                let mut buttons = row().flex_wrap();
+                for (v, text) in [
+                    (Policy::Merge, "合并"),
+                    (Policy::Replace, "覆盖"),
+                    (Policy::Separate, "另存"),
+                ] {
+                    let text = if selected == v {
+                        format!("✓ {}", tr(text))
+                    } else {
+                        tr(text).to_owned()
+                    };
+                    buttons = buttons.child(action(text, selected == v, move || policy.set(v)));
+                }
+                info = info.child(buttons).child(label(
+                    match selected {
+                        Policy::Merge => {
+                            "补全空字段，合并标签与备注。冲突值存为保密字段；不同类型另存。"
+                        }
+                        Policy::Replace => "用导入条目替换同名条目的全部字段和标签。建议先备份。",
+                        Policy::Separate => "保留原条目，导入为独立条目。",
+                    },
+                    14.,
+                    if selected == Policy::Replace {
+                        ALERT
+                    } else {
+                        MUTED
+                    },
+                ));
+            }
+            let mut actions = row().child(action("取消导入", false, move || preview.set(None)));
+            if count > 0 || t > 0 {
+                actions = actions.child(action(
+                    if selected == Policy::Replace && n > 0 {
+                        "确认覆盖并导入"
+                    } else {
+                        "确认导入"
+                    },
+                    true,
+                    move || {
+                        if st.mutate(|r| p.apply(r, selected)) {
+                            preview.set(None);
+                            st.say(&if english() {
+                                format!("Imported {count} items.")
+                            } else {
+                                format!("已导入 {count} 个条目。")
+                            });
+                        }
+                    },
+                ));
+            }
+            info.child(label(
+                "标签随条目导入，嵌套文件夹转为路径标签。附件和历史记录不导入。",
+                12.,
+                MUTED,
+            ))
+            .child(actions)
         }
     });
     card().child(title("从 Enpass 迁移",17.)).child(label("支持 Enpass 6 明文 JSON。请在可信的本机目录中导出，导入后自行处理明文文件。Upass 不会更改原文件。",14.,MUTED)).child(footer)

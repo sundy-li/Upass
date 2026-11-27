@@ -15,7 +15,7 @@ fn enpass_subset_import_preserves_custom_and_deduplicates() {
         (1, 1, 1)
     );
     assert!(r.entries.is_empty());
-    preview.apply(&mut r).unwrap();
+    preview.apply(&mut r, migration::Policy::Merge).unwrap();
     let e = &r.entries[0];
     assert!(e.favorite);
     assert_eq!(e.secret, "dummy-only");
@@ -27,10 +27,72 @@ fn enpass_subset_import_preserves_custom_and_deduplicates() {
     assert_eq!(migration::parse(&bytes, &r).unwrap().len(), 0);
 }
 #[test]
+fn import_resolves_tags_and_handles_title_conflicts_without_losing_secrets() {
+    use migration::Policy;
+    let mut r = Records::default();
+    let mut local = Entry::blank(Kind::Email);
+    local.title = "Mail".into();
+    let id = local.id;
+    local.secret = ["old", "secret"].join(" ");
+    local.tags = "local".into();
+    local.notes = "local note".into();
+    r.put(local).unwrap();
+    let bytes=serde_json::to_vec(&json!({"tags":[{"uuid":"a","title":"Work"},{"uuid":"b","name":"Empty"},{"uuid":"c","name":"Personal","items":["mail-id"]}],"folders":[{"uuid":"f","title":"Finance"}],"items":[{"uuid":"mail-id","category":"email","title":" mail ","note":"incoming note","tags":[{"uuid":"a"},"work"],"folders":["f"],"fields":[{"type":"email","value":"test@example.test"},{"type":"password","value":"new secret"}]}]})).unwrap();
+    let p = migration::parse(&bytes, &r).unwrap();
+    assert_eq!(p.conflicts, 1);
+    let mut replaced = r.clone();
+    p.apply(&mut replaced, Policy::Replace).unwrap();
+    let x = replaced.get(id).unwrap();
+    assert_eq!(x.secret, "new secret");
+    assert!(!x.tags.contains("local"));
+    assert_eq!(x.notes, "incoming note");
+    let mut separate = r.clone();
+    p.apply(&mut separate, Policy::Separate).unwrap();
+    assert_eq!(separate.entries.len(), 2);
+    assert_eq!(separate.get(id).unwrap().secret, "old secret");
+    p.apply(&mut r, Policy::Merge).unwrap();
+    let x = r.get(id).unwrap();
+    assert_eq!(x.secret, "old secret");
+    assert_eq!(x.account, "test@example.test");
+    assert_eq!(x.tags, "local, Personal, Work, Finance");
+    assert!(x.notes.contains("local note") && x.notes.contains("incoming note"));
+    assert_eq!(x.custom[0].value, "new secret");
+    assert!(r.tag_counts().contains(&("Empty".into(), 0)));
+    migration::parse(&bytes, &r)
+        .unwrap()
+        .apply(&mut r, Policy::Merge)
+        .unwrap();
+    assert_eq!(r.get(id).unwrap().custom.len(), 1);
+    let mut dup = r.get(id).unwrap().clone();
+    dup.id = id.wrapping_add(1);
+    r.put(dup).unwrap();
+    let p = migration::parse(&bytes, &r).unwrap();
+    assert_eq!((p.conflicts, p.ambiguous), (0, 1));
+    p.apply(&mut r, Policy::Replace).unwrap();
+    assert_eq!(r.entries.len(), 3);
+    assert_eq!(r.get(id).unwrap().secret, "old secret");
+}
+#[test]
+fn nested_folders_become_path_tags_and_cycles_are_rejected() {
+    let folders = json!([{"uuid":"child","title":"Mail","parent_uuid":"root"},{"uuid":"root","title":"Work"}]);
+    let data = json!({"folders":folders,"items":[{"title":"Example","folders":["child"],"template_type":"network.wifi"}]});
+    let mut r = Records::default();
+    migration::parse(&serde_json::to_vec(&data).unwrap(), &r)
+        .unwrap()
+        .apply(&mut r, migration::Policy::Merge)
+        .unwrap();
+    assert_eq!(r.entries[0].tags, "Work/Mail");
+    assert!(r.entries[0].kind == Kind::Wireless);
+    let mut bad = data;
+    bad["folders"][1]["parent_uuid"] = json!("child");
+    assert!(migration::parse(&serde_json::to_vec(&bad).unwrap(), &r).is_err());
+}
+#[test]
 fn migration_rejects_invalid_batch() {
     for bytes in [
         br#"{"items":[{"title":"valid"},{}]}"#.as_slice(),
         br#"{"not_items":[]}"#,
+        br#"{"items":[{"title":"a","folders":["missing-id"]}]}"#,
         b"bad",
     ] {
         assert!(migration::parse(bytes, &Records::default()).is_err());

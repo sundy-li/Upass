@@ -94,7 +94,7 @@ pub fn bound_field(
         .px_3()
         .bg(CARD)
         .text_color(INK)
-        .text_size(px(14.))
+        .text_size(px(15.))
         .border_1()
         .border_color(LINE)
         .rounded(px(8.))
@@ -103,7 +103,7 @@ pub fn bound_field(
 pub fn named(t: &'static str, child: impl IntoElement) -> View {
     view()
         .gap_1()
-        .child(label(t, 12., MUTED).font_weight(FontWeight::SEMIBOLD))
+        .child(label(t, 13., MUTED).font_weight(FontWeight::SEMIBOLD))
         .child(child)
 }
 pub fn illustration(src: &str, w: f32, h: f32) -> impl IntoElement + use<> {
@@ -131,6 +131,14 @@ pub fn glyph(name: &str, size: f32, rail: bool) -> impl IntoElement {
         "audit" => "M12 2 3 6v6c0 5 5 8 9 10 4-2 9-5 9-10V6z M8 12l3 3 5-6",
         "trash" => "M3 6h18 M8 6V3h8v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
         "tag" => "M3 3h8l10 10-8 8L3 11z M7.5 7.5h.01",
+        "mail" => "M3 5h18v14H3z M3 5l9 8 9-8",
+        "bank" => "M2 8l10-6 10 6H2z M5 10v8 M10 10v8 M15 10v8 M20 10v8 M2 21h20",
+        "identity" => {
+            "M2 5h20v14H2z M5 15c1-3 6-3 7 0 M10 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0z M15 10h4 M15 14h4"
+        }
+        "wifi" => "M2 8c5-6 15-6 20 0 M5 12c4-4 10-4 14 0 M9 16c2-2 4-2 6 0 M12 20h.01",
+        "server" => "M3 3h18v8H3z M3 13h18v8H3z M6 7h2 M6 17h2",
+        "license" => "M4 3h16v18l-4-2-4 2-4-2-4 2z M8 8h8 M8 12h5",
         "lock" => "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
         "settings" => "M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6",
         _ => "M4 12h16 M12 4v16",
@@ -163,6 +171,13 @@ pub fn named_icon_action(
         .px_2()
         .py_1()
         .child(label(name.clone(), 12., INK));
+    // A visible hover hint owns Escape in NSH. While drafting, Escape belongs to the editor.
+    let inspector = use_context::<Signal<crate::state::Inspector>>();
+    let hint = nsh_base::tooltip()
+        .disabled(Prop::bind(move || {
+            inspector.is_some_and(|s| s.get() != crate::state::Inspector::Detail)
+        }))
+        .child(hint);
     view().flex_none().tooltip(hint).child(
         button()
             .accessibility_label(name)
@@ -191,6 +206,12 @@ pub fn kind_icon(k: Kind) -> &'static str {
         Kind::Login => "login",
         Kind::Card => "card",
         Kind::Note => "note",
+        Kind::Email => "mail",
+        Kind::Bank => "bank",
+        Kind::Identity => "identity",
+        Kind::License => "license",
+        Kind::Wireless => "wifi",
+        Kind::Server => "server",
     }
 }
 pub fn badge(k: Kind, size: f32) -> View {
@@ -247,7 +268,7 @@ pub fn nav(
         .active(|s| s.opacity(0.7))
         .focus_visible(|s| s.outline(px(1.)).outline_color(MINT))
         .child(glyph(icon, 17., true))
-        .child(label(t.to_owned(), 13., CREAM).flex_1().number_of_lines(1));
+        .child(label(t.to_owned(), 14., CREAM).flex_1().number_of_lines(1));
     if let Some(n) = count {
         b.child(label(n.to_string(), 12., MINT)).into_element()
     } else {

@@ -1,5 +1,6 @@
 mod browser;
 mod editor;
+mod enpass_tags;
 mod gate;
 mod i18n;
 #[cfg(test)]

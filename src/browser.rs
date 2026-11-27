@@ -9,6 +9,7 @@ use std::time::Duration;
 
 pub fn browse(st: Store) -> impl IntoElement {
     let mode = signal(Inspector::Detail);
+    provide_context(mode);
     let new_entry = move || {
         if mode.get_untracked() == Inspector::Edit(None) {
             return;
@@ -129,15 +130,11 @@ pub fn browse(st: Store) -> impl IntoElement {
             st.pick(f);
         })
     };
-    for f in [
-        Filter::All,
-        Filter::Star,
-        Filter::Type(Kind::Login),
-        Filter::Type(Kind::Card),
-        Filter::Type(Kind::Note),
-        Filter::Risk,
-        Filter::Trash,
-    ] {
+    for f in [Filter::All, Filter::Star]
+        .into_iter()
+        .chain(Kind::ALL.map(Filter::Type))
+        .chain([Filter::Risk, Filter::Trash])
+    {
         if f == Filter::Type(Kind::Login) || f == Filter::Risk {
             sections = sections.child(view().h(px(1.)).bg(RAIL_SEL).my_2());
         }
@@ -232,7 +229,7 @@ pub fn browse(st: Store) -> impl IntoElement {
                             .child(
                                 label(
                                     move || meta.get().map(|x| x.0).unwrap_or_default(),
-                                    14.,
+                                    16.,
                                     INK,
                                 )
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -250,7 +247,7 @@ pub fn browse(st: Store) -> impl IntoElement {
                                         })
                                         .unwrap_or_default()
                                 },
-                                11.,
+                                13.,
                                 MUTED,
                             )),
                     ),
@@ -423,7 +420,7 @@ fn detail_field(
         .min_h(px(48.))
         .py_2()
         .child(
-            label(name.to_owned(), 13., MUTED)
+            label(name.to_owned(), 14., MUTED)
                 .w(px(if english() { 88. } else { 76. }))
                 .flex_none()
                 .text_right(),
@@ -514,7 +511,7 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
             let val = value.clone();
             let val2 = value.clone();
             let mut buttons = row();
-            if kind == Kind::Login
+            if matches!(kind, Kind::Login | Kind::Email)
                 && name == kind.extra()
                 && let Some(url) = website(value)
             {

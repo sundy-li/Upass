@@ -12,9 +12,12 @@ test('settings shortcut, light/dark palettes, language and restart', async () =>
   await app.waitFor('Appearance');
   await app.press('简体中文');
   await app.waitFor('界面设置');
+  await app.press('浅色');
+  expect(app.texts()).not.toContain('深色主题');
   await app.press('GitHub Light');
   await app.waitFor('✓ GitHub Light');
   await app.press('深色');
+  expect(app.texts()).not.toContain('浅色主题');
   await app.press('Nord');
   await app.press('English');
   await app.waitFor('Appearance');
@@ -35,6 +38,9 @@ test('settings shortcut, light/dark palettes, language and restart', async () =>
   await again.keyboard.press('mod+,');
   await again.waitFor('✓ Dark');
   expect(again.texts()).toContain('✓ Nord');
-  expect(again.texts()).toContain('✓ GitHub Light');
+  expect(again.texts()).not.toContain('✓ GitHub Light');
+  await again.press('Light');
+  await again.waitFor('✓ GitHub Light');
+  expect(again.texts()).not.toContain('Dark theme');
   expect(again.texts()).toContain('✓ English');
 });

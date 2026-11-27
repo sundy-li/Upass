@@ -25,6 +25,20 @@ test("create and edit keep both columns and preserve search on cancel/save", asy
   expect(app.value("搜索名称、账号、标签")).toBe("Arc");
 });
 
+test("new categories create and filter records in the narrow inspector", async () => {
+  const app=await open(".",{width:890,height:570});
+  await app.press("体验演示库");
+  await app.press("无线网络");
+  await app.press("label:新建条目");
+  await app.waitFor("网络名称");
+  await app.type("条目名称","WiFi QA");
+  await app.type("账号或姓名","QA SSID");
+  await app.press("保存条目");
+  await app.waitFor("QA SSID");
+  await app.press("身份证件");
+  expect(app.texts()).not.toContain("WiFi QA");
+});
+
 test("tag filters, empty labels, inherited tags and Escape return", async () => {
   const app = await open(".", {width: 1040, height: 700});
   await app.press("体验演示库");

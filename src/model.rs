@@ -11,31 +11,68 @@ pub enum Kind {
     Login,
     Card,
     Note,
+    Email,
+    Bank,
+    Identity,
+    License,
+    Wireless,
+    Server,
 }
 impl Kind {
-    pub const ALL: [Self; 3] = [Self::Login, Self::Card, Self::Note];
+    pub const ALL: [Self; 9] = [
+        Self::Login,
+        Self::Card,
+        Self::Note,
+        Self::Email,
+        Self::Bank,
+        Self::Identity,
+        Self::License,
+        Self::Wireless,
+        Self::Server,
+    ];
+    pub fn credentials(self) -> bool {
+        matches!(self, Self::Login | Self::Email | Self::Server)
+    }
     pub fn label(self) -> &'static str {
         match self {
             Self::Login => "登录项目",
             Self::Card => "银行卡",
             Self::Note => "安全笔记",
+            Self::Email => "电子邮箱",
+            Self::Bank => "银行账户",
+            Self::Identity => "身份证件",
+            Self::License => "软件许可",
+            Self::Wireless => "无线网络",
+            Self::Server => "服务器",
         }
     }
     pub fn account(self) -> &'static str {
         match self {
             Self::Card => "持卡人",
+            Self::Bank => "账户名",
+            Self::Identity => "持有人",
+            Self::License => "注册人",
+            Self::Wireless => "网络名称",
+            Self::Email => "邮件地址",
             _ => "用户名",
         }
     }
     pub fn secret(self) -> &'static str {
         match self {
             Self::Card => "卡号",
+            Self::Bank => "账户号码",
+            Self::Identity => "证件号码",
+            Self::License => "许可密钥",
             _ => "密码",
         }
     }
     pub fn extra(self) -> &'static str {
         match self {
-            Self::Card => "有效期",
+            Self::Card | Self::Identity => "有效期",
+            Self::Bank => "开户银行",
+            Self::License => "发行商",
+            Self::Wireless => "安全类型",
+            Self::Server => "主机地址",
             _ => "网站",
         }
     }
@@ -188,7 +225,7 @@ impl Records {
         let logins = || {
             self.entries
                 .iter()
-                .filter(|e| e.kind == Kind::Login && !e.trashed)
+                .filter(|e| e.kind.credentials() && !e.trashed)
         };
         for e in logins() {
             *counts.entry(e.secret.as_str()).or_default() += 1;
@@ -199,7 +236,7 @@ impl Records {
             .collect()
     }
     pub fn risk(&self, e: &Entry) -> Option<&'static str> {
-        if e.kind != Kind::Login || e.trashed {
+        if !e.kind.credentials() || e.trashed {
             return None;
         }
         if e.secret.is_empty() {
@@ -208,7 +245,7 @@ impl Records {
         if self
             .entries
             .iter()
-            .any(|o| o.id != e.id && !o.trashed && o.kind == Kind::Login && o.secret == e.secret)
+            .any(|o| o.id != e.id && !o.trashed && o.kind.credentials() && o.secret == e.secret)
         {
             Some("密码重复使用")
         } else if e.secret.chars().count() < 12 {
