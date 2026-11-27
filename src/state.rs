@@ -11,6 +11,7 @@ pub enum Filter {
     Star,
     Type(Kind),
     Risk,
+    Archive,
     Trash,
     Tag(String),
 }
@@ -22,6 +23,7 @@ impl Filter {
             Self::Type(k) => k.label(),
             Self::Risk => "密码检查",
             Self::Trash => "回收站",
+            Self::Archive => "已归档",
             Self::Tag(name) => name,
         }
     }
@@ -31,6 +33,7 @@ pub enum Inspector {
     Detail,
     Edit(Option<u64>),
     NewTag,
+    AddTags(u64),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -157,8 +160,10 @@ impl Store {
                 .filter(|e| {
                     if f == Filter::Trash {
                         e.trashed
+                    } else if f == Filter::Archive {
+                        e.archived && !e.trashed
                     } else {
-                        !e.trashed
+                        e.active()
                             && match f {
                                 Filter::Tag(_) => crate::model::tag_names(&e.tags)
                                     .any(|t| tag.as_deref() == Some(t.to_lowercase().as_str())),

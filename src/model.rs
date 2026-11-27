@@ -96,6 +96,8 @@ pub struct Entry {
     pub custom: Vec<CustomField>,
     pub favorite: bool,
     pub trashed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
     pub updated: i64,
 }
 impl Entry {
@@ -104,6 +106,25 @@ impl Entry {
         e.id = OsRng.r#gen();
         e.kind = kind;
         e
+    }
+    pub fn active(&self) -> bool {
+        !self.trashed && !self.archived
+    }
+    pub fn recategorize(&mut self, to: Kind) {
+        let from = self.kind;
+        for (old, new, value) in [
+            (from.account(), to.account(), &mut self.account),
+            (from.secret(), to.secret(), &mut self.secret),
+            (from.extra(), to.extra(), &mut self.extra),
+        ] {
+            if !value.is_empty() && (old != new || to == Kind::Note) {
+                self.custom.push(CustomField {
+                    name: old.to_owned(),
+                    value: std::mem::take(value),
+                });
+            }
+        }
+        self.kind = to;
     }
     pub fn matches(&self, q: &str) -> bool {
         let q = q.trim().to_lowercase();
@@ -168,7 +189,7 @@ impl Records {
         for name in &self.labels {
             counts.insert(name.to_lowercase(), (name.clone(), 0));
         }
-        for e in self.entries.iter().filter(|e| !e.trashed) {
+        for e in self.entries.iter().filter(|e| e.active()) {
             let mut seen = std::collections::HashSet::new();
             for t in tag_names(&e.tags) {
                 let key = t.to_lowercase();
@@ -223,7 +244,7 @@ impl Records {
         let logins = || {
             self.entries
                 .iter()
-                .filter(|e| e.kind.credentials() && !e.trashed)
+                .filter(|e| e.kind.credentials() && e.active())
         };
         for e in logins() {
             *counts.entry(e.secret.as_str()).or_default() += 1;
@@ -234,7 +255,7 @@ impl Records {
             .collect()
     }
     pub fn risk(&self, e: &Entry) -> Option<&'static str> {
-        if !e.kind.credentials() || e.trashed {
+        if !e.kind.credentials() || !e.active() {
             return None;
         }
         if e.secret.is_empty() {
@@ -243,7 +264,7 @@ impl Records {
         if self
             .entries
             .iter()
-            .any(|o| o.id != e.id && !o.trashed && o.kind.credentials() && o.secret == e.secret)
+            .any(|o| o.id != e.id && o.active() && o.kind.credentials() && o.secret == e.secret)
         {
             Some("密码重复使用")
         } else if e.secret.chars().count() < 12 {

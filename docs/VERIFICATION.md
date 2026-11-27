@@ -1,4 +1,6 @@
-# macOS 验证记录 · 0.1.7
+# macOS 验证记录 · 0.1.8
+
+0.1.8 原生流程覆盖右键非当前条目、编辑、创建副本、收藏、加标签、改分类、归档、取消归档和回收站恢复。
 
 0.1.7 窄窗流程检查侧栏和新建面板均不提供无线网络、软件许可和银行账户，银行卡仍可新建和筛选。
 
@@ -35,7 +37,7 @@ clang -fobjc-arc -fblocks -framework AppKit qa/privacy-test.m -o /tmp/upass-priv
 /tmp/upass-privacy-test
 scripts/package-macos.sh
 codesign --verify --strict --verbose=2 dist/Upass.app
-(cd dist && shasum -a 256 -c Upass-0.1.7-macOS-arm64.zip.sha256)
+(cd dist && shasum -a 256 -c Upass-0.1.8-macOS-arm64.zip.sha256)
 ```
 
 `qa/run-macos.sh` 使用 `mktemp` 建立测试库。GUI 写盘前会等待界面确认「隔离测试目录」。临时根目录选项仅在调试构建编译，发行二进制忽略它。

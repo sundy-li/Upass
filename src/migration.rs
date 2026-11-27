@@ -44,7 +44,7 @@ impl Import {
             {
                 let local = doc
                     .get(*id)
-                    .filter(|x| !x.trashed)
+                    .filter(|x| x.active())
                     .ok_or("保管库已变化，请重新预览导入。");
                 let local = local?;
                 match policy {
@@ -295,7 +295,7 @@ pub fn parse(bytes: &[u8], existing: &Records) -> Result<Import> {
     let mut known: HashSet<_> = existing
         .entries
         .iter()
-        .filter(|e| !e.trashed)
+        .filter(|e| e.active())
         .map(signature)
         .collect();
     let mut duplicates = 0;
@@ -319,7 +319,7 @@ pub fn parse(bytes: &[u8], existing: &Records) -> Result<Import> {
         })
         .collect();
     let mut local = HashMap::<String, Vec<u64>>::new();
-    for e in existing.entries.iter().filter(|e| !e.trashed) {
+    for e in existing.entries.iter().filter(|e| e.active()) {
         local.entry(title_key(e)).or_default().push(e.id);
     }
     let mut conflicts = 0;

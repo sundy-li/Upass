@@ -37,6 +37,39 @@ fn sample() -> Entry {
     e
 }
 #[test]
+fn archive_roundtrips_without_affecting_active_tag_or_risk_counts() {
+    let mut r = Records::default();
+    let mut a = sample();
+    let b = sample();
+    assert!(serde_json::to_value(&a).unwrap().get("archived").is_none());
+    a.archived = true;
+    let id = a.id;
+    r.put(a).unwrap();
+    r.put(b).unwrap();
+    let r: Records = serde_json::from_slice(&serde_json::to_vec(&r).unwrap()).unwrap();
+    assert!(r.get(id).unwrap().archived);
+    assert!(r.risk_ids().is_empty());
+    assert!(r.tag_counts().iter().all(|(_, count)| *count == 1));
+}
+#[test]
+fn moving_login_to_note_keeps_private_values_and_otp() {
+    let mut e = sample();
+    let source = e.clone();
+    e.extra = "https://example.test".into();
+    e.otp = "JBSWY3DPEHPK3PXP".into();
+    e.recategorize(Kind::Note);
+    assert!(e.secret.is_empty() && e.account.is_empty() && e.extra.is_empty());
+    assert_eq!(e.custom.len(), 3);
+    assert!(
+        e.custom
+            .iter()
+            .any(|f| f.name == "密码" && f.value == source.secret)
+    );
+    assert_eq!(e.otp, "JBSWY3DPEHPK3PXP");
+    assert_eq!(e.tags, source.tags);
+    e.validate().unwrap();
+}
+#[test]
 fn create_save_reopen_encrypts_every_field() {
     let dir = tempdir().unwrap();
     let p = dir.path();

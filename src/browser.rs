@@ -24,6 +24,7 @@ pub fn browse(st: Store) -> impl IntoElement {
         let sel = st.selected.get();
         ids.with(|v| sel.filter(|i| v.contains(i)).or_else(|| v.first().copied()))
     });
+    crate::entry_menu::shortcuts(st, mode, move || current.get_untracked());
     let search = element_ref();
     on_key("mod+f", move |_| search.focus());
     on_key("mod+n", move |_| new_entry());
@@ -123,6 +124,7 @@ pub fn browse(st: Store) -> impl IntoElement {
             Filter::Star => "star",
             Filter::Type(k) => kind_icon(k),
             Filter::Risk => "audit",
+            Filter::Archive => "archive",
             Filter::Trash => "trash",
             Filter::Tag(_) => "tag",
         };
@@ -145,7 +147,7 @@ pub fn browse(st: Store) -> impl IntoElement {
                         s.data
                             .entries
                             .iter()
-                            .filter(|e| e.kind == k && !e.trashed)
+                            .filter(|e| e.kind == k && e.active())
                             .count()
                     })
                 })
@@ -198,6 +200,7 @@ pub fn browse(st: Store) -> impl IntoElement {
         .child(sidebar_heading("审计"))
         .child(filter_row(Filter::Risk))
         .child(sidebar_heading("其他"))
+        .child(filter_row(Filter::Archive))
         .child(filter_row(Filter::Trash));
     let rail = rail.child(scroll().flex_1().child(sections));
     let list = virtual_list(
@@ -213,56 +216,63 @@ pub fn browse(st: Store) -> impl IntoElement {
                     st.read(|s| s.data.get(i).map(|e| (e.title.clone(), e.kind, e.favorite)))
                 })
             });
-            item_button(
-                move || current.get() == id.get(),
-                move || {
-                    let dest = id.get_untracked();
-                    navigate(mode, move || {
-                        st.selected.set(dest);
-                        mode.set(Inspector::Detail);
-                        st.say("");
-                    });
-                },
-                row()
-                    .child(dynamic(move || {
-                        badge(meta.get().map(|x| x.1).unwrap_or_default(), 34.)
-                    }))
-                    .child(
-                        view()
-                            .flex_1()
-                            .gap_1()
-                            .child(
-                                label(
-                                    move || meta.get().map(|x| x.0).unwrap_or_default(),
-                                    16.,
-                                    INK,
+            view()
+                .on_context_menu(move |event: &ContextMenuEvent| {
+                    if let Some(target) = id.get_untracked() {
+                        crate::entry_menu::show(st, mode, target, event);
+                    }
+                })
+                .child(item_button(
+                    move || current.get() == id.get(),
+                    move || {
+                        let dest = id.get_untracked();
+                        navigate(mode, move || {
+                            st.selected.set(dest);
+                            mode.set(Inspector::Detail);
+                            st.say("");
+                        });
+                    },
+                    row()
+                        .child(dynamic(move || {
+                            badge(meta.get().map(|x| x.1).unwrap_or_default(), 34.)
+                        }))
+                        .child(
+                            view()
+                                .flex_1()
+                                .gap_1()
+                                .child(
+                                    label(
+                                        move || meta.get().map(|x| x.0).unwrap_or_default(),
+                                        16.,
+                                        INK,
+                                    )
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .number_of_lines(1),
                                 )
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .number_of_lines(1),
-                            )
-                            .child(label(
-                                move || {
-                                    meta.get()
-                                        .map(|x| {
-                                            format!(
-                                                "{}{}",
-                                                tr(x.1.label()),
-                                                if x.2 { tr("  ·  已收藏") } else { "" }
-                                            )
-                                        })
-                                        .unwrap_or_default()
-                                },
-                                13.,
-                                MUTED,
-                            )),
-                    ),
-            )
+                                .child(label(
+                                    move || {
+                                        meta.get()
+                                            .map(|x| {
+                                                format!(
+                                                    "{}{}",
+                                                    tr(x.1.label()),
+                                                    if x.2 { tr("  ·  已收藏") } else { "" }
+                                                )
+                                            })
+                                            .unwrap_or_default()
+                                    },
+                                    13.,
+                                    MUTED,
+                                )),
+                        ),
+                ))
         },
     )
     .keys(move || ids.get())
     .estimated_item_size(px(64.))
     .flex_1();
     let index = view()
+        .test_id("entry-list")
         .w(px(INDEX_W))
         .bg(CARD)
         .border_r_1()
@@ -293,6 +303,9 @@ pub fn browse(st: Store) -> impl IntoElement {
     let inspector = dynamic(move || {
         match mode.get() {
             Inspector::NewTag => return tag_editor(st, mode).into_element(),
+            Inspector::AddTags(id) => {
+                return crate::entry_menu::tags_panel(st, mode, id).into_element();
+            }
             Inspector::Edit(id) => return crate::editor::editor(st, id, mode).into_element(),
             Inspector::Detail => {}
         }
@@ -311,6 +324,7 @@ pub fn browse(st: Store) -> impl IntoElement {
                             "没有发现密码提醒",
                             "这里会列出缺失、少于 12 位或重复使用的登录密码。",
                         ),
+                        Filter::Archive => ("没有归档的条目", "右键条目并选择「归档」。"),
                         Filter::Trash => ("回收站为空", "移入回收站的条目可以在这里恢复。"),
                         Filter::Tag(_) => {
                             ("此标签还没有条目", "点「新建条目」，当前标签会自动填入。")

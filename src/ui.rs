@@ -138,6 +138,7 @@ pub fn glyph(name: &str, size: f32, rail: bool) -> impl IntoElement {
         "wifi" => "M2 8c5-6 15-6 20 0 M5 12c4-4 10-4 14 0 M9 16c2-2 4-2 6 0 M12 20h.01",
         "server" => "M3 3h18v8H3z M3 13h18v8H3z M6 7h2 M6 17h2",
         "license" => "M4 3h16v18l-4-2-4 2-4-2-4 2z M8 8h8 M8 12h5",
+        "archive" => "M3 4h18v5H3z M5 9v11h14V9 M9 12h6",
         "lock" => "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
         "settings" => "M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6",
         _ => "M4 12h16 M12 4v16",

@@ -44,6 +44,48 @@ test("new categories create and filter records in the narrow inspector", async (
   expect(app.texts()).not.toContain("Card QA");
 });
 
+test("right-click actions target the clicked record and preserve its fields", async () => {
+  const app = await open(".",{width:1040,height:740});
+  await app.press("体验演示库");
+  // Git is not the initially selected record.
+  const choose = async (row:string, action:string) => {
+    await app.rightClick(`id:entry-list >> text:${row}`);
+    expect((app.menu() || []).map(m=>m.label)).toContain(action);
+    await app.chooseMenuItem(action);
+  };
+  await choose("Git 仓库", "编辑");
+  expect(app.value("条目名称")).toBe("Git 仓库");
+  await app.press("放弃修改");
+  await choose("Git 仓库", "创建副本");
+  const copy = "Git 仓库 (副本)";
+  await app.waitFor(copy);
+  await choose(copy,"取消收藏");
+  await choose(copy,"收藏");
+  await app.press("收藏夹");
+  await choose(copy,"添加标签");
+  await app.type("例如：工作, 个人", "MenuQA");
+  await app.press("保存条目");
+  await app.press("label:标签：MenuQA");
+  await choose(copy,"更改分类 > 安全笔记");
+  expect(app.texts()).toContain("密码");
+  await choose(copy,"归档");
+  await app.press("已归档");
+  await choose(copy,"取消归档");
+  await app.press("全部条目");
+  await choose(copy,"移入回收站");
+  await app.press("回收站");
+  await choose(copy,"恢复条目");
+  await app.press("全部条目");
+  await app.waitFor(copy);
+  await app.press(`id:entry-list >> text:${copy}`);
+  await app.keyboard.press("mod+e");
+  expect(app.value("条目名称")).toBe(copy);
+  await app.rightClick("id:entry-list >> text:Git 仓库");
+  expect((app.menu() || []).every(m=>m.disabled)).toBe(true);
+  await app.closeMenu();
+  await app.press("放弃修改");
+});
+
 test("tag filters, empty labels, inherited tags and Escape return", async () => {
   const app = await open(".", {width: 1040, height: 700});
   await app.press("体验演示库");
