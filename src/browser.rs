@@ -92,52 +92,32 @@ pub fn browse(st: Store) -> impl IntoElement {
             false,
             open_settings,
         ));
-    let mut rail = view()
-        .w(px(175.))
+    let vault = if demo {
+        tr("演示库").to_owned()
+    } else {
+        st.vault_name.get_untracked()
+    };
+    let rail = view()
+        .w(px(180.))
         .h_full()
-        .bg(RAIL)
-        .px_3()
-        .py_4()
-        .gap_1()
+        .flex_none()
+        .bg(sidebar_tint(0.25))
+        .border_r_1()
+        .border_color(LINE)
         .child(
             row()
-                .px_2()
-                .child(mark(30.))
-                .child(label("Upass", 22., CREAM).font_weight(FontWeight::BOLD)),
-        )
-        .child(
-            label(
-                if demo {
-                    tr("   DEMO  /  演示库").into()
-                } else {
-                    format!(
-                        "   {}  /  {}",
-                        if english() { "LOCAL" } else { "本机" },
-                        st.vault_name.get_untracked()
-                    )
-                },
-                11.,
-                BRASS,
-            )
-            .my_3()
-            .number_of_lines(1)
-            .letter_spacing(px(0.5)),
+                .h(px(36.))
+                .px_3()
+                .child(mark(18.))
+                .child(label(vault, 12., MUTED).number_of_lines(1).flex_1()),
         );
-    let mut sections = view().gap_1();
     let pick_filter = move |f: Filter| {
         navigate(mode, move || {
             mode.set(Inspector::Detail);
             st.pick(f);
         })
     };
-    for f in [Filter::All, Filter::Star]
-        .into_iter()
-        .chain(Kind::ALL.map(Filter::Type))
-        .chain([Filter::Risk, Filter::Trash])
-    {
-        if f == Filter::Type(Kind::Login) || f == Filter::Risk {
-            sections = sections.child(view().h(px(1.)).bg(RAIL_SEL).my_2());
-        }
+    let filter_row = move |f: Filter| {
         let icon = match f {
             Filter::All => "all",
             Filter::Star => "star",
@@ -146,31 +126,59 @@ pub fn browse(st: Store) -> impl IntoElement {
             Filter::Trash => "trash",
             Filter::Tag(_) => "tag",
         };
-        let selected = f.clone();
         let dest = f.clone();
-        sections = sections.child(nav(
+        let key = f.clone();
+        let selected = computed(move || st.filter.get() == key);
+        let kind = if let Filter::Type(k) = f {
+            Some(k)
+        } else {
+            None
+        };
+        nav(
             f.label(),
             icon,
-            None,
-            move || st.filter.get() == selected,
+            false,
+            move || {
+                kind.filter(|_| selected.get()).map(|k| {
+                    st.rev.get();
+                    st.read(|s| {
+                        s.data
+                            .entries
+                            .iter()
+                            .filter(|e| e.kind == k && !e.trashed)
+                            .count()
+                    })
+                })
+            },
+            move || selected.get(),
             move || pick_filter(dest.clone()),
-        ));
+        )
+    };
+    let mut sections = view()
+        .pb_2()
+        .child(filter_row(Filter::All))
+        .child(filter_row(Filter::Star))
+        .child(sidebar_heading("分类"));
+    for kind in Kind::ALL {
+        sections = sections.child(filter_row(Filter::Type(kind)));
     }
     let tags = dynamic(move || {
         st.rev.get();
         let counts = st.read(|s| s.data.tag_counts());
         if counts.is_empty() {
-            return view().px_2().child(label("暂无标签", 12., MINT));
+            return view().pl(px(22.)).child(label("暂无标签", 12., MUTED));
         }
-        let mut rows = view().gap_1();
+        let mut rows = view();
         for (name, n) in counts {
             let dest = Filter::Tag(name.clone());
-            let selected = dest.clone();
+            let key = dest.clone();
+            let selected = computed(move || st.filter.get() == key);
             rows = rows.child(nav(
                 &name,
                 "tag",
-                Some(n),
-                move || st.filter.get() == selected,
+                true,
+                move || Some(n),
+                move || selected.get(),
                 move || pick_filter(dest.clone()),
             ));
         }
@@ -185,16 +193,13 @@ pub fn browse(st: Store) -> impl IntoElement {
         }
     };
     sections = sections
-        .child(view().h(px(1.)).bg(RAIL_SEL).my_2())
-        .child(
-            row()
-                .justify_between()
-                .px_1()
-                .child(label("标签", 13., MINT))
-                .child(icon_action("新建标签", "plus", true, false, add_tag)),
-        )
-        .child(tags);
-    rail = rail.child(scroll().flex_1().child(sections));
+        .child(sidebar_heading("标签").child(icon_action("新建标签", "plus", true, false, add_tag)))
+        .child(tags)
+        .child(sidebar_heading("审计"))
+        .child(filter_row(Filter::Risk))
+        .child(sidebar_heading("其他"))
+        .child(filter_row(Filter::Trash));
+    let rail = rail.child(scroll().flex_1().child(sections));
     let list = virtual_list(
         move || ids.with(|v| v.len()),
         move |at: Position| {

@@ -6,8 +6,7 @@ pub use crate::{
         Tone::{
             Accent as GREEN, Alert as ALERT, Card as CARD, Ink as INK, Line as LINE,
             Muted as MUTED, OnAccent as ON_GREEN, Paper as PAPER, Rail as RAIL,
-            RailHighlight as BRASS, RailSecondary as MINT, RailSelection as RAIL_SEL,
-            RailText as CREAM, Wash as WASH,
+            RailHighlight as BRASS, RailSecondary as MINT, RailText as CREAM, Wash as WASH,
         },
         english,
     },
@@ -144,7 +143,7 @@ pub fn glyph(name: &str, size: f32, rail: bool) -> impl IntoElement {
         _ => "M4 12h16 M12 4v16",
     };
     let filled = name == "star-on";
-    svg(move || {let stroke=color(if rail{MINT}else{GREEN}).to_hex();let fill=if filled{stroke.as_str()}else{"none"};ImageSrc::svg_markup(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>"#))}).w(px(size)).h(px(size)).flex_none()
+    svg(move || {let stroke=color(if rail{MUTED}else{GREEN}).to_hex();let fill=if filled{stroke.as_str()}else{"none"};ImageSrc::svg_markup(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>"#))}).w(px(size)).h(px(size)).flex_none()
 }
 /// Compact desktop target with a real button role, translated name and pointer hint.
 pub fn icon_action(
@@ -183,21 +182,26 @@ pub fn named_icon_action(
             .accessibility_label(name)
             .disabled(disabled)
             .on_press(run)
-            .w(px(36.))
-            .h(px(32.))
+            .w(px(if rail { 26. } else { 36. }))
+            .h(px(if rail { 24. } else { 32. }))
             .items_center()
             .justify_center()
             .rounded(px(7.))
-            .bg(if rail { RAIL_SEL } else { CARD })
+            .bg(if rail {
+                sidebar_tint(0.25)
+            } else {
+                CARD.into()
+            })
             .border_1()
-            .border_color(if rail { RAIL_SEL } else { LINE })
-            .hover(move |s| s.bg(if rail { RAIL } else { WASH }))
+            .border_color(if rail {
+                sidebar_tint(0.25)
+            } else {
+                LINE.into()
+            })
+            .hover(|s| s.bg(WASH))
             .active(|s| s.opacity(0.68))
             .disabled_style(|s| s.opacity(0.38))
-            .focus_visible(move |s| {
-                s.outline(px(2.))
-                    .outline_color(if rail { MINT } else { GREEN })
-            })
+            .focus_visible(move |s| s.outline(px(2.)).outline_color(GREEN))
             .child(glyph(icon, 17., rail)),
     )
 }
@@ -237,15 +241,34 @@ pub fn escape_action(run: impl Fn() + Copy + 'static) -> impl Fn() + Copy {
     );
     run
 }
+/// Blend existing theme surfaces rather than reuse the dark welcome-screen rail.
+pub fn sidebar_tint(weight: f32) -> AdaptiveColor {
+    let base = AdaptiveColor::from(PAPER);
+    let line = AdaptiveColor::from(LINE);
+    AdaptiveColor::new(
+        line.light.mix(base.light, weight),
+        line.dark.mix(base.dark, weight),
+    )
+}
+pub fn sidebar_heading(name: &'static str) -> View {
+    row()
+        .justify_between()
+        .h(px(24.))
+        .mt(px(8.))
+        .pl(px(10.))
+        .pr(px(6.))
+        .child(label(name, 11.5, MUTED).font_weight(FontWeight::SEMIBOLD))
+}
 pub fn nav(
     t: &str,
     icon: &'static str,
-    count: Option<usize>,
-    selected: impl Fn() -> bool + 'static,
+    tag: bool,
+    count: impl Fn() -> Option<usize> + 'static,
+    selected: impl Fn() -> bool + Copy + 'static,
     run: impl Fn() + 'static,
 ) -> AnyElement {
-    let t = if count.is_some() { t } else { tr(t) };
-    let name = if count.is_some() {
+    let t = if tag { t } else { tr(t) };
+    let name = if tag {
         if english() {
             format!("Tag: {t}")
         } else {
@@ -254,26 +277,39 @@ pub fn nav(
     } else {
         t.to_owned()
     };
-    let b = button()
+    let count = computed(count);
+    button()
+        .selected(Prop::bind(selected))
         .on_press(run)
         .accessibility_label(name)
         .flex_row()
-        .gap_3()
+        .gap(px(7.))
         .items_center()
-        .h(px(36.))
-        .px_3()
-        .rounded(px(8.))
-        .bg(move || if selected() { RAIL_SEL } else { RAIL })
-        .hover(|s| s.bg(RAIL_SEL))
+        .h(px(26.))
+        .pl(px(21.))
+        .pr(px(12.))
+        .bg(move || sidebar_tint(if selected() { 0.87 } else { 0.25 }))
+        .hover(|s| s.bg(sidebar_tint(0.58)))
         .active(|s| s.opacity(0.7))
-        .focus_visible(|s| s.outline(px(1.)).outline_color(MINT))
-        .child(glyph(icon, 17., true))
-        .child(label(t.to_owned(), 14., CREAM).flex_1().number_of_lines(1));
-    if let Some(n) = count {
-        b.child(label(n.to_string(), 12., MINT)).into_element()
-    } else {
-        b.into_element()
-    }
+        .focus_visible(|s| s.outline(px(1.)).outline_color(GREEN))
+        .child(glyph(icon, 15., true))
+        .child(label(t.to_owned(), 13., INK).flex_1().number_of_lines(1))
+        .child(when(
+            move || count.get().is_some(),
+            move || {
+                view()
+                    .px(px(6.))
+                    .rounded(px(9.))
+                    .border_1()
+                    .border_color(LINE)
+                    .child(label(
+                        move || count.get().unwrap_or_default().to_string(),
+                        11.5,
+                        MUTED,
+                    ))
+            },
+        ))
+        .into_element()
 }
 pub fn item_button(
     selected: impl Fn() -> bool + 'static,

@@ -1,4 +1,6 @@
-# macOS 验证记录 · 0.1.5
+# macOS 验证记录 · 0.1.6
+
+0.1.6 将侧栏整理为快捷入口、分类、标签、审计、其他。窄窗测试检查分组顺序并通过新侧栏新建、筛选条目；亮暗截图见本目录。
 
 0.1.5 增加导入样本测试：标签引用、嵌套路径、空标签、重名合并 / 覆盖 / 另存、二次合并、歧义匹配和无效引用。界面测试检查切换外观后只显示一组主题，并保留另一种模式此前的选择。
 
@@ -31,7 +33,7 @@ clang -fobjc-arc -fblocks -framework AppKit qa/privacy-test.m -o /tmp/upass-priv
 /tmp/upass-privacy-test
 scripts/package-macos.sh
 codesign --verify --strict --verbose=2 dist/Upass.app
-(cd dist && shasum -a 256 -c Upass-0.1.5-macOS-arm64.zip.sha256)
+(cd dist && shasum -a 256 -c Upass-0.1.6-macOS-arm64.zip.sha256)
 ```
 
 `qa/run-macos.sh` 使用 `mktemp` 建立测试库。GUI 写盘前会等待界面确认「隔离测试目录」。临时根目录选项仅在调试构建编译，发行二进制忽略它。
