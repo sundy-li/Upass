@@ -1,4 +1,6 @@
-# macOS 验证记录 · 0.1.2
+# macOS 验证记录 · 0.1.3
+
+0.1.3 的原生界面回归增加了铅笔按钮状态检查：在详情页可编辑，搜索无匹配、回收站、正在编辑时不可用。新建条目与新建标签分别通过可访问名称定位各自的「＋」。[浅色工具栏](light-vault.png) · [深色工具栏](dark-vault.png)。
 
 0.1.2 新增本机偏好持久化测试及第 5 条 GUI 流程：在 890 × 570 窗口从锁定页和聚焦的搜索框按 `⌘,`，分别选择浅色 / 深色配色，切换到英文后验证浏览、编辑、返回和重启保留选择。[Nord 英文设置页](settings-nord.png)。
 
@@ -25,7 +27,7 @@ clang -fobjc-arc -fblocks -framework AppKit qa/privacy-test.m -o /tmp/upass-priv
 /tmp/upass-privacy-test
 scripts/package-macos.sh
 codesign --verify --strict --verbose=2 dist/Upass.app
-(cd dist && shasum -a 256 -c Upass-0.1.2-macOS-arm64.zip.sha256)
+(cd dist && shasum -a 256 -c Upass-0.1.3-macOS-arm64.zip.sha256)
 ```
 
 `qa/run-macos.sh` 使用 `mktemp` 建立测试库。GUI 写盘前会等待界面确认「隔离测试目录」。临时根目录选项仅在调试构建编译，发行二进制忽略它。

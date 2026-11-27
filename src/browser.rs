@@ -34,6 +34,63 @@ pub fn browse(st: Store) -> impl IntoElement {
     };
     on_key("mod+,", move |_| open_settings());
     let demo = st.read(|s| s.is_demo());
+    const INDEX_W: f32 = 245.;
+    let toolbar = row()
+        .h(px(54.))
+        .flex_none()
+        .bg(CARD)
+        .border_b_1()
+        .border_color(LINE)
+        .pr_3()
+        .child(
+            row()
+                .w(px(INDEX_W))
+                .px_3()
+                .child(
+                    field("搜索名称、账号、标签", st.query, false)
+                        .placeholder(if english() { "Search" } else { "搜索" })
+                        .h(px(32.))
+                        .pl(px(32.))
+                        .flex_1()
+                        .element_ref(&search),
+                )
+                .child(
+                    view()
+                        .absolute()
+                        .left(px(21.))
+                        .top(px(8.))
+                        .pointer_events(PointerEvents::None)
+                        .accessibility_elements_hidden(true)
+                        .child(glyph("search", 16., false)),
+                ),
+        )
+        .child(icon_action("新建条目", "plus", false, false, new_entry))
+        .child(dynamic(move || {
+            let id = current.get();
+            let disabled =
+                mode.get() != Inspector::Detail || id.is_none() || st.filter.get() == Filter::Trash;
+            icon_action("编辑", "edit", false, disabled, move || {
+                if !disabled && let Some(id) = id {
+                    st.say("");
+                    mode.set(Inspector::Edit(Some(id)));
+                }
+            })
+        }))
+        .child(view().flex_1())
+        .child(icon_action(
+            if demo { "退出演示" } else { "立即锁定" },
+            "lock",
+            false,
+            false,
+            move || st.lock(),
+        ))
+        .child(icon_action(
+            "保管库设置",
+            "settings",
+            false,
+            false,
+            open_settings,
+        ));
     let mut rail = view()
         .w(px(175.))
         .h_full()
@@ -137,19 +194,10 @@ pub fn browse(st: Store) -> impl IntoElement {
                 .justify_between()
                 .px_1()
                 .child(label("标签", 13., MINT))
-                .child(action("新建标签", false, add_tag)),
+                .child(icon_action("新建标签", "plus", true, false, add_tag)),
         )
         .child(tags);
-    rail = rail
-        .child(scroll().flex_1().child(sections))
-        .child(nav("保管库设置", "settings", None, || false, open_settings))
-        .child(nav(
-            if demo { "退出演示" } else { "立即锁定" },
-            "lock",
-            None,
-            || false,
-            move || st.lock(),
-        ));
+    rail = rail.child(scroll().flex_1().child(sections));
     let list = virtual_list(
         move || ids.with(|v| v.len()),
         move |at: Position| {
@@ -213,13 +261,12 @@ pub fn browse(st: Store) -> impl IntoElement {
     .estimated_item_size(px(64.))
     .flex_1();
     let index = view()
-        .w(px(245.))
+        .w(px(INDEX_W))
         .bg(CARD)
         .border_r_1()
         .border_color(LINE)
         .p_3()
         .gap_2()
-        .child(over("INDEX   /   索引").mt_2())
         .child(
             row()
                 .justify_between()
@@ -240,8 +287,6 @@ pub fn browse(st: Store) -> impl IntoElement {
                     MUTED,
                 )),
         )
-        .child(field("搜索名称、账号、标签", st.query, false).element_ref(&search))
-        .child(action("新建条目", true, new_entry))
         .child(list);
     let inspector = dynamic(move || {
         match mode.get() {
@@ -251,7 +296,7 @@ pub fn browse(st: Store) -> impl IntoElement {
         }
         st.rev.get();
         match current.get().and_then(|id| st.entry(id)) {
-            Some(e) => detail(st, e, mode).into_element(),
+            Some(e) => detail(st, e).into_element(),
             None => {
                 let q = st.query.get();
                 let f = st.filter.get();
@@ -287,12 +332,27 @@ pub fn browse(st: Store) -> impl IntoElement {
             }
         }
     });
-    view()
-        .flex_1()
-        .flex_row()
-        .child(rail)
-        .child(index)
-        .child(view().flex_1().bg(PAPER).child(inspector))
+    view().flex_1().flex_row().child(rail).child(
+        view().flex_1().child(toolbar).child(
+            view()
+                .flex_row()
+                .flex_1()
+                .child(index)
+                .child(view().flex_1().bg(PAPER).child(inspector)),
+        ),
+    )
+}
+fn reveal_action(shown: Signal<bool>, show: &'static str, hide: &'static str) -> impl IntoElement {
+    dynamic(move || {
+        let open = shown.get();
+        icon_action(
+            if open { hide } else { show },
+            if open { "eye-off" } else { "eye" },
+            false,
+            false,
+            move || shown.set(!open),
+        )
+    })
 }
 fn tag_editor(st: Store, mode: Signal<Inspector>) -> View {
     let name = signal(String::new());
@@ -346,7 +406,7 @@ fn navigate(mode: Signal<Inspector>, next: impl FnOnce() + 'static) {
         }
     });
 }
-fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
+fn detail(st: Store, e: Entry) -> impl IntoElement {
     let id = e.id;
     let kind = e.kind;
     let reveal = signal(false);
@@ -354,27 +414,24 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
     let show_notes = signal(false);
     let mut actions = row();
     if !e.trashed {
-        actions = actions
-            .child(action(
-                if e.favorite { "取消收藏" } else { "收藏" },
-                false,
-                move || {
-                    st.mutate(|r| {
-                        let o = r
-                            .entries
-                            .iter_mut()
-                            .find(|o| o.id == id)
-                            .ok_or("找不到条目。");
-                        let o = o?;
-                        o.favorite = !o.favorite;
-                        Ok(())
-                    });
-                },
-            ))
-            .child(action("编辑", true, move || {
-                st.say("");
-                mode.set(Inspector::Edit(Some(id)))
-            }));
+        actions = actions.child(icon_action(
+            if e.favorite { "取消收藏" } else { "收藏" },
+            if e.favorite { "star-on" } else { "star" },
+            false,
+            false,
+            move || {
+                st.mutate(|r| {
+                    let o = r
+                        .entries
+                        .iter_mut()
+                        .find(|o| o.id == id)
+                        .ok_or("找不到条目。");
+                    let o = o?;
+                    o.favorite = !o.favorite;
+                    Ok(())
+                });
+            },
+        ));
     } else {
         actions = actions.child(action("恢复条目", true, move || {
             if st.mutate(|r| {
@@ -389,24 +446,19 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
             }
         }));
     }
-    let mut content = view()
-        .gap_4()
-        .p_6()
-        .child(
-            row()
-                .justify_between()
-                .child(over("RECORD   /   条目详情"))
-                .child(actions),
-        )
-        .child(
-            row().gap_3().child(badge(kind, 50.)).child(
+    let mut content = view().gap_4().p_6().child(
+        row()
+            .gap_3()
+            .child(badge(kind, 50.))
+            .child(
                 view()
                     .flex_1()
                     .gap_1()
                     .child(label(kind.label(), 12., MUTED))
                     .child(title(e.title.clone(), 25.).number_of_lines(2)),
-            ),
-        );
+            )
+            .child(actions),
+    );
     if kind != Kind::Note {
         let mut fields = card();
         for (name, value, private) in [
@@ -419,27 +471,32 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
             }
             let val = value.clone();
             let val2 = value.clone();
-            let mut buttons = row().child(action("复制", false, move || st.copy(&val2)));
+            let mut buttons = row();
             if kind == Kind::Login
                 && name == kind.extra()
                 && let Some(url) = website(value)
             {
-                buttons = buttons.child(action("打开网站", false, move || {
-                    let answer = open_url(url.clone());
-                    spawn(async move {
-                        if !answer.await {
-                            st.say("系统未能打开此网站。");
-                        }
-                    });
-                }));
-            }
-            if private {
-                buttons = buttons.child(action(
-                    move || tr(if reveal.get() { "隐藏" } else { "显示" }),
+                buttons = buttons.child(icon_action(
+                    "打开网站",
+                    "external",
                     false,
-                    move || reveal.set(!reveal.get_untracked()),
+                    false,
+                    move || {
+                        let answer = open_url(url.clone());
+                        spawn(async move {
+                            if !answer.await {
+                                st.say("系统未能打开此网站。");
+                            }
+                        });
+                    },
                 ));
             }
+            if private {
+                buttons = buttons.child(reveal_action(reveal, "显示", "隐藏"));
+            }
+            buttons = buttons.child(icon_action("复制", "copy", false, false, move || {
+                st.copy(&val2)
+            }));
             fields = fields.child(
                 row()
                     .justify_between()
@@ -503,9 +560,13 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
                                 .letter_spacing(px(2.))
                                 .font_weight(FontWeight::BOLD),
                         )
-                        .child(action("复制验证码", false, move || {
-                            st.copy(&seed2.code(Utc::now().timestamp() as u64))
-                        })),
+                        .child(icon_action(
+                            "复制验证码",
+                            "copy",
+                            false,
+                            false,
+                            move || st.copy(&seed2.code(Utc::now().timestamp() as u64)),
+                        )),
                 ),
         );
     }
@@ -535,18 +596,14 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
                                 INK,
                             )),
                     )
-                    .child(action("复制字段", false, move || st.copy(&copy)))
-                    .child(action(
-                        move || {
-                            tr(if shown.get() {
-                                "收起字段"
-                            } else {
-                                "查看字段"
-                            })
-                        },
+                    .child(icon_action(
+                        "复制字段",
+                        "copy",
                         false,
-                        move || shown.set(!shown.get_untracked()),
-                    )),
+                        false,
+                        move || st.copy(&copy),
+                    ))
+                    .child(reveal_action(shown, "查看字段", "收起字段")),
             );
         }
         content = content.child(section);
@@ -559,17 +616,7 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
                     row()
                         .justify_between()
                         .child(label("备注", 12., MUTED))
-                        .child(action(
-                            move || {
-                                tr(if show_notes.get() {
-                                    "收起备注"
-                                } else {
-                                    "查看备注"
-                                })
-                            },
-                            false,
-                            move || show_notes.set(!show_notes.get_untracked()),
-                        )),
+                        .child(reveal_action(show_notes, "查看备注", "收起备注")),
                 )
                 .child(label(
                     move || {

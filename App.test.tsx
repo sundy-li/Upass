@@ -13,7 +13,9 @@ test("create and edit keep both columns and preserve search on cancel/save", asy
   expect(app.value("搜索名称、账号、标签")).toBe("Arc");
   await app.keyboard.press("escape");
   await app.waitFor("复制验证码");
-  await app.press("编辑");
+  expect(app.enabled("label:编辑")).toBe(true);
+  await app.press("label:编辑");
+  expect(app.enabled("label:编辑")).toBe(false);
   expect(app.value("条目名称")).toBe("Arc 工作空间");
   await app.press("保存条目");
   await app.waitFor("条目已保存。");
@@ -27,7 +29,7 @@ test("tag filters, empty labels, inherited tags and Escape return", async () => 
   await app.waitFor("工作室 Wi-Fi");
   expect(app.texts()).toContain("Arc 工作空间");
   expect(app.texts()).not.toContain("Git 仓库");
-  await app.press("新建标签");
+  await app.press("label:新建标签");
   await app.type("输入标签名称", "Personal QA");
   await app.press("创建标签");
   await app.waitFor("此标签还没有条目");
@@ -48,7 +50,8 @@ test("demo search, create, trash, restore and lock", async () => {
   await app.waitFor("Arc 工作空间");
   await app.type("搜索名称、账号、标签", "never-matches");
   await app.waitFor("没有匹配的条目");
-  await app.press("新建条目");
+  expect(app.enabled("label:编辑")).toBe(false);
+  await app.press("label:新建条目");
   await app.type("条目名称", "QA Example");
   await app.type("账号或姓名", "qa@example.test");
   await app.press("密码生成器");
@@ -59,6 +62,7 @@ test("demo search, create, trash, restore and lock", async () => {
   await app.press("移入回收站");
   await app.press("回收站");
   await app.waitFor("QA Example");
+  expect(app.enabled("label:编辑")).toBe(false);
   await app.press("恢复条目");
   await app.waitFor("回收站为空");
   await app.press("收藏夹");

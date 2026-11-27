@@ -114,8 +114,17 @@ pub fn mark(size: f32) -> impl IntoElement {
 }
 pub fn glyph(name: &str, size: f32, rail: bool) -> impl IntoElement {
     let d = match name {
+        "plus" => "M12 5v14 M5 12h14",
+        "edit" => "m4 16 12-12 4 4L8 20l-5 1z M14 6l4 4",
+        "search" => "M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0z M15 15l6 6",
+        "copy" => "M8 8h12v13H8z M5 16H3V3h12v2",
+        "external" => "M14 3h7v7 M21 3 11 13 M10 5H4v15h15v-6",
+        "eye" => {
+            "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"
+        }
+        "eye-off" => "M3 3l18 18 M10 5c7-1 12 7 12 7s-1 2-3 4 M6 7c-2 2-4 5-4 5s5 9 15 6",
         "all" => "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
-        "star" => "m12 2 3 6.6 7 1-5 5 1.2 7L12 18l-6.2 3.6 1.2-7-5-5 7-1z",
+        "star" | "star-on" => "m12 2 3 6.6 7 1-5 5 1.2 7L12 18l-6.2 3.6 1.2-7-5-5 7-1z",
         "login" => "M14 5a5 5 0 1 1-1.6 8L6 19H3v-3l6.5-6.4A5 5 0 0 1 14 5z M16 8h.01",
         "card" => "M3 5h18v14H3z M3 10h18 M6 15h4",
         "note" => "M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6",
@@ -126,7 +135,47 @@ pub fn glyph(name: &str, size: f32, rail: bool) -> impl IntoElement {
         "settings" => "M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6",
         _ => "M4 12h16 M12 4v16",
     };
-    svg(move || {let stroke=color(if rail{MINT}else{GREEN}).to_hex();ImageSrc::svg_markup(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{d}" fill="none" stroke="{stroke}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>"#))}).w(px(size)).h(px(size)).flex_none()
+    let filled = name == "star-on";
+    svg(move || {let stroke=color(if rail{MINT}else{GREEN}).to_hex();let fill=if filled{stroke.as_str()}else{"none"};ImageSrc::svg_markup(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>"#))}).w(px(size)).h(px(size)).flex_none()
+}
+/// Compact desktop target with a real button role, translated name and pointer hint.
+pub fn icon_action(
+    name: &'static str,
+    icon: &'static str,
+    rail: bool,
+    disabled: bool,
+    run: impl Fn() + 'static,
+) -> impl IntoElement {
+    let hint = view()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(LINE)
+        .bg(CARD)
+        .px_2()
+        .py_1()
+        .child(label(name, 12., INK));
+    view().flex_none().tooltip(hint).child(
+        button()
+            .accessibility_label(tr(name))
+            .disabled(disabled)
+            .on_press(run)
+            .w(px(36.))
+            .h(px(32.))
+            .items_center()
+            .justify_center()
+            .rounded(px(7.))
+            .bg(if rail { RAIL_SEL } else { CARD })
+            .border_1()
+            .border_color(if rail { RAIL_SEL } else { LINE })
+            .hover(move |s| s.bg(if rail { RAIL } else { WASH }))
+            .active(|s| s.opacity(0.68))
+            .disabled_style(|s| s.opacity(0.38))
+            .focus_visible(move |s| {
+                s.outline(px(2.))
+                    .outline_color(if rail { MINT } else { GREEN })
+            })
+            .child(glyph(icon, 17., rail)),
+    )
 }
 pub fn kind_icon(k: Kind) -> &'static str {
     match k {
