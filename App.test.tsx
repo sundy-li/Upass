@@ -13,6 +13,9 @@ test("create and edit keep both columns and preserve search on cancel/save", asy
   expect(app.value("搜索名称、账号、标签")).toBe("Arc");
   await app.keyboard.press("escape");
   await app.waitFor("复制验证码");
+  for (const field of ["用户名", "密码", "网站", "验证码", "备注", "标签"]) {
+    expect(app.count(`label:复制${field}`)).toBe(1);
+  }
   expect(app.enabled("label:编辑")).toBe(true);
   await app.press("label:编辑");
   expect(app.enabled("label:编辑")).toBe(false);

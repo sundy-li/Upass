@@ -406,6 +406,48 @@ fn navigate(mode: Signal<Inspector>, next: impl FnOnce() + 'static) {
         }
     });
 }
+/// All field types share the same label, value and trailing copy columns.
+fn detail_field(
+    name: &str,
+    value: impl IntoElement,
+    accessories: View,
+    copy: impl Fn() + 'static,
+) -> View {
+    let copy_name = if english() {
+        format!("Copy {name}")
+    } else {
+        format!("复制{name}")
+    };
+    row()
+        .gap_3()
+        .min_h(px(48.))
+        .py_2()
+        .child(
+            label(name.to_owned(), 13., MUTED)
+                .w(px(if english() { 88. } else { 76. }))
+                .flex_none()
+                .text_right(),
+        )
+        .child(view().flex_1().min_w(px(0.)).child(value))
+        .child(
+            accessories
+                .flex_none()
+                .child(named_icon_action(copy_name, "copy", false, false, copy)),
+        )
+}
+fn protected_value(shown: Signal<bool>, value: String) -> impl IntoElement {
+    label(
+        move || {
+            if shown.get() {
+                value.clone()
+            } else {
+                "•••• ••••".into()
+            }
+        },
+        15.,
+        INK,
+    )
+}
 fn detail(st: Store, e: Entry) -> impl IntoElement {
     let id = e.id;
     let kind = e.kind;
@@ -459,8 +501,8 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
             )
             .child(actions),
     );
+    let mut rows = Vec::new();
     if kind != Kind::Note {
-        let mut fields = card();
         for (name, value, private) in [
             (kind.account(), &e.account, false),
             (kind.secret(), &e.secret, true),
@@ -494,36 +536,15 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
             if private {
                 buttons = buttons.child(reveal_action(reveal, "显示", "隐藏"));
             }
-            buttons = buttons.child(icon_action("复制", "copy", false, false, move || {
+            let display = if private {
+                protected_value(reveal, val).into_element()
+            } else {
+                label(val, 15., INK).into_element()
+            };
+            rows.push(detail_field(tr(name), display, buttons, move || {
                 st.copy(&val2)
             }));
-            fields = fields.child(
-                row()
-                    .justify_between()
-                    .child(
-                        view()
-                            .flex_1()
-                            .gap_1()
-                            .child(label(name, 12., MUTED))
-                            .child(
-                                label(
-                                    move || {
-                                        if private && !reveal.get() {
-                                            "•••• •••• ••••".into()
-                                        } else {
-                                            val.clone()
-                                        }
-                                    },
-                                    15.,
-                                    INK,
-                                )
-                                .number_of_lines(3),
-                            ),
-                    )
-                    .child(buttons),
-            );
         }
-        content = content.child(fields);
     }
     if let Ok(otp) = crate::otp::Otp::parse(&e.otp) {
         let period = otp.period;
@@ -533,106 +554,78 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
             now.set(Utc::now().timestamp() as u64)
         });
         let seed2 = seed.clone();
-        content = content.child(
-            card()
-                .child(
-                    row()
-                        .justify_between()
-                        .child(label("动态验证码", 12., MUTED))
-                        .child(label(
-                            move || {
-                                let s = period - now.get() % period;
-                                if english() {
-                                    format!("Refreshes in {s}s")
-                                } else {
-                                    format!("{s} 秒后刷新")
-                                }
-                            },
-                            12.,
-                            MUTED,
-                        )),
-                )
-                .child(
-                    row()
-                        .justify_between()
-                        .child(
-                            label(move || seed.code(now.get()), 23., GREEN)
-                                .letter_spacing(px(2.))
-                                .font_weight(FontWeight::BOLD),
-                        )
-                        .child(icon_action(
-                            "复制验证码",
-                            "copy",
-                            false,
-                            false,
-                            move || st.copy(&seed2.code(Utc::now().timestamp() as u64)),
-                        )),
-                ),
-        );
+        let code = view()
+            .gap_1()
+            .child(
+                label(move || seed.code(now.get()), 21., GREEN)
+                    .letter_spacing(px(2.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(label(
+                move || {
+                    let s = period - now.get() % period;
+                    if english() {
+                        format!("Refreshes in {s}s")
+                    } else {
+                        format!("{s} 秒后刷新")
+                    }
+                },
+                12.,
+                MUTED,
+            ));
+        rows.push(detail_field(
+            if english() {
+                "one-time code"
+            } else {
+                "验证码"
+            },
+            code,
+            row(),
+            move || st.copy(&seed2.code(Utc::now().timestamp() as u64)),
+        ));
     }
-    if !e.custom.is_empty() {
-        let mut section = card().child(label("自定义保密字段", 12., MUTED));
-        for custom in &e.custom {
-            let shown = signal(false);
-            let v = custom.value.clone();
-            let copy = v.clone();
-            section = section.child(
-                row()
-                    .justify_between()
-                    .child(
-                        view()
-                            .flex_1()
-                            .gap_1()
-                            .child(label(custom.name.clone(), 12., MUTED))
-                            .child(label(
-                                move || {
-                                    if shown.get() {
-                                        v.clone()
-                                    } else {
-                                        "•••• ••••".into()
-                                    }
-                                },
-                                14.,
-                                INK,
-                            )),
-                    )
-                    .child(icon_action(
-                        "复制字段",
-                        "copy",
-                        false,
-                        false,
-                        move || st.copy(&copy),
-                    ))
-                    .child(reveal_action(shown, "查看字段", "收起字段")),
-            );
-        }
-        content = content.child(section);
+    for custom in &e.custom {
+        let shown = signal(false);
+        let copy = custom.value.clone();
+        rows.push(detail_field(
+            &custom.name,
+            protected_value(shown, custom.value.clone()),
+            row().child(reveal_action(shown, "查看字段", "收起字段")),
+            move || st.copy(&copy),
+        ));
     }
     if !e.notes.is_empty() {
-        let n = e.notes.clone();
-        content = content.child(
-            card()
-                .child(
-                    row()
-                        .justify_between()
-                        .child(label("备注", 12., MUTED))
-                        .child(reveal_action(show_notes, "查看备注", "收起备注")),
-                )
-                .child(label(
-                    move || {
-                        if show_notes.get() {
-                            n.clone()
-                        } else {
-                            "•••• •••• ••••".into()
-                        }
-                    },
-                    14.,
-                    INK,
-                )),
-        );
+        let copy = e.notes.clone();
+        rows.push(detail_field(
+            tr("备注"),
+            protected_value(show_notes, e.notes.clone()),
+            row().child(reveal_action(show_notes, "查看备注", "收起备注")),
+            move || st.copy(&copy),
+        ));
     }
     if !e.tags.is_empty() {
-        content = content.child(label(format!("{}    {}", tr("标签"), e.tags), 13., GREEN));
+        let copy = e.tags.clone();
+        rows.push(detail_field(
+            tr("标签"),
+            label(e.tags.clone(), 14., GREEN),
+            row(),
+            move || st.copy(&copy),
+        ));
+    }
+    if !rows.is_empty() {
+        let mut sheet = view()
+            .bg(CARD)
+            .border_1()
+            .border_color(LINE)
+            .rounded(px(12.))
+            .px_3();
+        for (i, field) in rows.into_iter().enumerate() {
+            if i > 0 {
+                sheet = sheet.child(view().h(px(1.)).bg(LINE));
+            }
+            sheet = sheet.child(field);
+        }
+        content = content.child(sheet);
     }
     if let Some(r) = st.read(|s| s.data.risk(&e)) {
         content = content.child(label(

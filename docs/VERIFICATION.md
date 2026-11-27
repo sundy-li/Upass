@@ -1,4 +1,6 @@
-# macOS 验证记录 · 0.1.3
+# macOS 验证记录 · 0.1.4
+
+0.1.4 将详情字段改为同一组横向对齐的行。原生测试按字段名定位复制按钮，并验证自定义字段默认隐藏时仍有独立的复制入口。见[浅色详情](light-vault.png)和[深色详情](dark-vault.png)。
 
 0.1.3 的原生界面回归增加了铅笔按钮状态检查：在详情页可编辑，搜索无匹配、回收站、正在编辑时不可用。新建条目与新建标签分别通过可访问名称定位各自的「＋」。[浅色工具栏](light-vault.png) · [深色工具栏](dark-vault.png)。
 
@@ -27,7 +29,7 @@ clang -fobjc-arc -fblocks -framework AppKit qa/privacy-test.m -o /tmp/upass-priv
 /tmp/upass-privacy-test
 scripts/package-macos.sh
 codesign --verify --strict --verbose=2 dist/Upass.app
-(cd dist && shasum -a 256 -c Upass-0.1.3-macOS-arm64.zip.sha256)
+(cd dist && shasum -a 256 -c Upass-0.1.4-macOS-arm64.zip.sha256)
 ```
 
 `qa/run-macos.sh` 使用 `mktemp` 建立测试库。GUI 写盘前会等待界面确认「隔离测试目录」。临时根目录选项仅在调试构建编译，发行二进制忽略它。

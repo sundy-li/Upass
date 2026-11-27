@@ -146,6 +146,15 @@ pub fn icon_action(
     disabled: bool,
     run: impl Fn() + 'static,
 ) -> impl IntoElement {
+    named_icon_action(tr(name).to_owned(), icon, rail, disabled, run)
+}
+pub fn named_icon_action(
+    name: String,
+    icon: &'static str,
+    rail: bool,
+    disabled: bool,
+    run: impl Fn() + 'static,
+) -> impl IntoElement {
     let hint = view()
         .rounded(px(6.))
         .border_1()
@@ -153,10 +162,10 @@ pub fn icon_action(
         .bg(CARD)
         .px_2()
         .py_1()
-        .child(label(name, 12., INK));
+        .child(label(name.clone(), 12., INK));
     view().flex_none().tooltip(hint).child(
         button()
-            .accessibility_label(tr(name))
+            .accessibility_label(name)
             .disabled(disabled)
             .on_press(run)
             .w(px(36.))

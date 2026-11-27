@@ -33,6 +33,7 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await again.press("显示");
   await again.waitFor("unit-dummy-value");
   await again.waitFor("Recovery PIN");
+  expect(again.enabled("label:复制Recovery PIN")).toBe(true);
   expect(again.texts()).not.toContain("fixture-123");
   await again.press("查看字段");
   await again.waitFor("fixture-123");
