@@ -31,13 +31,57 @@ impl Import {
     pub fn len(&self) -> usize {
         self.entries.len()
     }
+    pub fn conflicts_for(&self, doc: &Records) -> Vec<(u64, String, String, Vec<&'static str>)> {
+        self.entries
+            .iter()
+            .filter_map(|(incoming, target)| {
+                let id = (*target)?;
+                let old = doc.get(id)?;
+                let mut fields = vec![];
+                for (name, diff) in [
+                    ("条目名称", old.title != incoming.title),
+                    ("条目类型", old.kind != incoming.kind),
+                    ("账号或姓名", old.account != incoming.account),
+                    ("密码", old.secret != incoming.secret),
+                    ("网站", old.extra != incoming.extra),
+                    ("动态验证码", old.otp != incoming.otp),
+                    ("备注", old.notes != incoming.notes),
+                    ("标签", old.tags != incoming.tags),
+                    ("收藏", old.favorite != incoming.favorite),
+                    ("自定义保密字段", old.custom != incoming.custom),
+                ] {
+                    if diff {
+                        fields.push(name)
+                    }
+                }
+                Some((
+                    id,
+                    old.title.clone(),
+                    format!("{} → {}", old.account, incoming.account),
+                    fields,
+                ))
+            })
+            .collect()
+    }
     /// Called inside Session::transact: no partial writes if a merged field exceeds vault limits.
+    #[cfg(test)]
     pub fn apply(&self, doc: &mut Records, policy: Policy) -> Result<()> {
+        self.apply_choices(doc, policy, &HashMap::new())
+    }
+    pub fn apply_choices(
+        &self,
+        doc: &mut Records,
+        default: Policy,
+        choices: &HashMap<u64, Policy>,
+    ) -> Result<()> {
         if doc.labels.len() + self.labels.len() > 1024 {
             return Err("已达到 1024 个独立标签的上限。");
         }
         doc.labels.extend(self.labels.iter().cloned());
         for (e, target) in &self.entries {
+            let policy = target
+                .and_then(|id| choices.get(&id).copied())
+                .unwrap_or(default);
             let mut next = e.clone();
             if let Some(id) = target
                 && policy != Policy::Separate
@@ -48,7 +92,10 @@ impl Import {
                     .ok_or("保管库已变化，请重新预览导入。");
                 let local = local?;
                 match policy {
-                    Policy::Replace => next.id = *id,
+                    Policy::Replace => {
+                        next.id = *id;
+                        next.attachments = local.attachments.clone();
+                    }
                     Policy::Merge if local.kind == e.kind => next = merge(local, e),
                     _ => {}
                 }

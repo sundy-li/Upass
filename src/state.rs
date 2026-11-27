@@ -34,6 +34,8 @@ pub enum Inspector {
     Edit(Option<u64>),
     NewTag,
     AddTags(u64),
+    ManageTag(u8),
+    Share(u64),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -52,6 +54,9 @@ pub struct Store {
     pub selected: Signal<Option<u64>>,
     pub page: Signal<Page>,
     pub rev: Signal<u64>,
+    pub epoch: Signal<u64>,
+    pub audit: Signal<u8>,
+    pub tag_target: Signal<String>,
     pub message: Signal<String>,
 }
 impl Store {
@@ -71,6 +76,9 @@ impl Store {
             selected: signal(None),
             page: signal(Page::Browse),
             rev: signal(0),
+            epoch: signal(0),
+            audit: signal(0),
+            tag_target: signal(String::new()),
             message: signal(String::new()),
         }
     }
@@ -96,10 +104,14 @@ impl Store {
         self.selected.set(None);
         self.page.set(Page::Browse);
         self.say("");
+        self.epoch.update(|n| *n += 1);
         privacy::touch();
         self.session.set(Some(Rc::new(RefCell::new(s))));
     }
     pub fn lock(self) {
+        self.epoch.update(|n| *n += 1);
+        self.tag_target.set(String::new());
+        self.audit.set(0);
         privacy::clear();
         self.session.set(None);
         self.query.set(String::new());
@@ -152,7 +164,7 @@ impl Store {
             } else {
                 None
             };
-            let risk_ids = (f == Filter::Risk).then(|| s.data.risk_ids());
+            let risk_ids = (f == Filter::Risk).then(|| s.data.filtered_risks(self.audit.get()));
             let mut v: Vec<&Entry> = s
                 .data
                 .entries

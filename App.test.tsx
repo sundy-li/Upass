@@ -63,6 +63,8 @@ test("right-click actions target the clicked record and preserve its fields", as
   await choose(copy,"收藏");
   await app.press("收藏夹");
   await choose(copy,"添加标签");
+  await app.type("查找已有标签","工作");
+  await app.press("id:tag-options >> text:工作");
   await app.type("例如：工作, 个人", "MenuQA");
   await app.press("保存条目");
   await app.press("label:标签：MenuQA");
@@ -70,6 +72,9 @@ test("right-click actions target the clicked record and preserve its fields", as
   expect(app.texts()).toContain("密码");
   await choose(copy,"归档");
   await app.press("已归档");
+  await app.waitFor("已归档 · 请先恢复再使用");
+  expect(app.count("label:复制密码")).toBe(0);
+  expect(app.enabled("label:编辑")).toBe(false);
   await choose(copy,"取消归档");
   await app.press("全部条目");
   await choose(copy,"移入回收站");
@@ -108,6 +113,15 @@ test("tag filters, empty labels, inherited tags and Escape return", async () => 
   await app.waitFor("Tagged example");
 });
 
+test("tag management, audit chips and guarded sharing", async()=>{
+  const app=await open(".",{width:1040,height:740});await app.press("体验演示库");
+  await app.rightClick("label:标签：工作");await app.chooseMenuItem("重命名标签");await app.type("目标标签名称","Projects");await app.press("确认");
+  await app.rightClick("label:标签：Projects");await app.chooseMenuItem("合并标签");await app.type("目标标签名称","开发");await app.press("确认");
+  await app.rightClick("label:标签：开发");await app.chooseMenuItem("删除标签");await app.waitFor("仅移除标签，不删除条目。");await app.press("确认");
+  await app.press("密码检查");await app.press("缺失");await app.press("弱密码");await app.press("重复");await app.press("全部条目");
+  await app.rightClick("id:entry-list >> text:Git 仓库");await app.chooseMenuItem("加密分享");await app.waitFor("重复分享口令");await app.press("取消");await app.waitFor("添加附件");
+});
+
 test("demo search, create, trash, restore and lock", async () => {
   const app = await open(".", { width: 1040, height: 700 });
   await app.press("体验演示库");
@@ -127,6 +141,7 @@ test("demo search, create, trash, restore and lock", async () => {
   await app.press("回收站");
   await app.waitFor("QA Example");
   expect(app.enabled("label:编辑")).toBe(false);
+  expect(app.count("label:复制密码")).toBe(0);
   await app.press("恢复条目");
   await app.waitFor("回收站为空");
   await app.press("收藏夹");

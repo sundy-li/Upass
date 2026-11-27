@@ -41,7 +41,16 @@ fn import_resolves_tags_and_handles_title_conflicts_without_losing_secrets() {
     let p = migration::parse(&bytes, &r).unwrap();
     assert_eq!(p.conflicts, 1);
     let mut replaced = r.clone();
-    p.apply(&mut replaced, Policy::Replace).unwrap();
+    let differences = p.conflicts_for(&r);
+    assert_eq!(differences[0].0, id);
+    assert!(differences[0].3.contains(&"密码"));
+    assert!(!format!("{differences:?}").contains("new secret"));
+    p.apply_choices(
+        &mut replaced,
+        Policy::Separate,
+        &[(id, Policy::Replace)].into_iter().collect(),
+    )
+    .unwrap();
     let x = replaced.get(id).unwrap();
     assert_eq!(x.secret, "new secret");
     assert!(!x.tags.contains("local"));

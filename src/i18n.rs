@@ -128,6 +128,83 @@ pub fn tr(s: &str) -> &str {
         "分类" => "Categories",
         "创建副本" => "Duplicate",
         "副本" => "Copy",
+        "全部" => "All",
+        "重复" => "Reused",
+        "缺失" => "Missing",
+        "弱密码" => "Weak",
+        "已归档 · 请先恢复再使用" => "Archived · restore to use",
+        "回收站 · 请先恢复再使用" => "In trash · restore to use",
+        "查找已有标签" => "Find existing tags",
+        "合并标签" => "Merge tag",
+        "重命名标签" => "Rename tag",
+        "删除标签" => "Delete tag",
+        "目标标签名称" => "Destination tag",
+        "仅移除标签，不删除条目。" => "Only the tag is removed. Items are kept.",
+        "请选择已有的其他标签。" => "Select another existing tag.",
+        "确认" => "Confirm",
+        "密码历史" => "Password history",
+        "复制旧密码" => "Copy previous password",
+        "添加附件" => "Add attachment",
+        "移除附件" => "Remove attachment",
+        "从保管库移除此附件？" => "Remove this attachment from the vault?",
+        "另存明文附件" => "Export unencrypted file",
+        "明文附件已保存。" => "Unencrypted attachment saved.",
+        "加密分享" => "Encrypted share",
+        "分享口令（至少 12 字符）" => "Sharing passphrase (12+ characters)",
+        "重复分享口令" => "Confirm sharing passphrase",
+        "保存分享文件" => "Save encrypted share",
+        "加密分享已保存。" => "Encrypted share saved.",
+        "包含当前字段、验证码种子和附件，不含历史密码。请通过另一渠道告知口令；发出后无法撤回。" => {
+            "Includes current fields, OTP seed and attachments, not password history. Send the passphrase separately. Shares cannot be revoked."
+        }
+        "导入回退" => "Import recovery",
+        "暂无导入前快照。" => "No pre-import snapshot yet.",
+        "恢复到上次导入前" => "Restore pre-import snapshot",
+        "回退整个保管库？当前状态将另存加密备份。" => {
+            "Roll back the entire vault? The current version will be backed up first."
+        }
+        "已恢复导入前状态。" => "Pre-import snapshot restored.",
+        "同步文件夹" => "Folder sync",
+        "选择专用云盘文件夹交换加密快照。两端同时修改时停止，不覆盖。" => {
+            "Choose a dedicated cloud folder for encrypted snapshots. Divergent changes stop sync without overwriting either version."
+        }
+        "选择文件夹并同步" => "Choose folder and sync",
+        "接收加密分享" => "Receive encrypted share",
+        "解密后另存为新条目，不覆盖同名条目。" => {
+            "Decrypt into a new item. Existing items are not overwritten."
+        }
+        "分享口令" => "Sharing passphrase",
+        "选择分享文件" => "Choose shared file",
+        "分享条目已导入。" => "Shared item imported.",
+        "同步版本有冲突或不完整。双方文件均已保留，请在独立库中恢复核对。" => {
+            "Conflicting or incomplete sync history. Both versions are preserved. Restore to separate vaults to compare."
+        }
+        "两端版本一致。" => "Vault is up to date.",
+        "已发布初始加密快照。" => "Published initial encrypted snapshot.",
+        "已发布新加密快照。" => "Published encrypted snapshot.",
+        "已接收新快照，原版本已备份。" => {
+            "Received new snapshot. The previous version was backed up."
+        }
+        "请使用不同于主密码的分享口令。" => {
+            "Choose a sharing passphrase different from the master password."
+        }
+        "请先恢复条目。" => "Restore this item first.",
+        "不是 Upass 加密分享文件。" => "Not an encrypted Upass share.",
+        "分享文件必须只有一个条目。" => "A share must contain one item.",
+        "快照与当前密钥不符。请使用原主密码恢复到独立库。" => {
+            "This snapshot uses another key. Restore it to a separate vault with its original master password."
+        }
+        "附件名称无效。" => "Invalid attachment name.",
+        "无法读取附件。" => "Could not read attachment.",
+        "请选择不超过 1 MiB 的普通文件。" => {
+            "Choose a regular file no larger than 1 MiB."
+        }
+        "每个条目最多 4 个附件。" => "At most four attachments per item.",
+        "附件无效。" => "Invalid attachment.",
+        "附件无效（每项最多 4 个，每个 1 MiB）。" => {
+            "Invalid attachment (up to four files of 1 MiB per item)."
+        }
+        "密码历史无效。" => "Invalid password history.",
         "归档" => "Archive",
         "已归档" => "Archived",
         "取消归档" => "Unarchive",
