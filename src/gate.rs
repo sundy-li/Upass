@@ -37,7 +37,7 @@ fn choose(st: Store, choosing: Signal<bool>, restore: Signal<Option<PathBuf>>) -
         }
     }
     v.child(named("新保管库名称", field("例如：工作资料", name, false)))
-        .child(label(move || err.get(), 12., ALERT))
+        .child(label(move || tr(&err.get()).to_owned(), 12., ALERT))
         .child(
             row()
                 .child(action("新建独立库", true, move || {
@@ -83,7 +83,14 @@ pub fn gate(st: Store) -> impl IntoElement {
                 .child(label("私人保管库", 32., CREAM).font_weight(FontWeight::BOLD))
                 .child(label("你的密码，只留在你的设备上。", 14., MINT)),
         )
-        .child(label("UPASS   /   LOCAL EDITION     01", 11., BRASS).letter_spacing(px(1.4)));
+        .child(
+            row()
+                .justify_between()
+                .child(label("LOCAL EDITION   01", 11., BRASS).letter_spacing(px(1.4)))
+                .child(action("保管库设置", false, move || {
+                    st.page.set(crate::state::Page::Settings)
+                })),
+        );
     let form = dynamic(move || {
         if choosing.get() {
             return choose(st, choosing, restore);
@@ -185,7 +192,7 @@ pub fn gate(st: Store) -> impl IntoElement {
         f = f
             .child(when(
                 move || !err.get().is_empty(),
-                move || label(move || err.get(), 13., ALERT),
+                move || label(move || tr(&err.get()).to_owned(), 13., ALERT),
             ))
             .child(action(
                 if new {
@@ -209,10 +216,14 @@ pub fn gate(st: Store) -> impl IntoElement {
                     } else if new {
                         action("从备份恢复", false, move || {
                             spawn(async move {
-                                match pick_paths(
-                                    OpenDialog::files()
-                                        .filter(FileFilter::new("Upass 加密备份", ["upass"])),
-                                )
+                                match pick_paths(OpenDialog::files().filter(FileFilter::new(
+                                    if english() {
+                                        "Upass encrypted backup"
+                                    } else {
+                                        "Upass 加密备份"
+                                    },
+                                    ["upass"],
+                                )))
                                 .await
                                 {
                                     Ok(Some(mut v)) => {
@@ -235,9 +246,17 @@ pub fn gate(st: Store) -> impl IntoElement {
         f.child(
             row()
                 .child(
-                    label(format!("当前：{vault_name}"), 12., MUTED)
-                        .flex_1()
-                        .number_of_lines(1),
+                    label(
+                        if english() {
+                            format!("Current: {vault_name}")
+                        } else {
+                            format!("当前：{vault_name}")
+                        },
+                        12.,
+                        MUTED,
+                    )
+                    .flex_1()
+                    .number_of_lines(1),
                 )
                 .child(action("切换或新建库", false, move || {
                     choosing.set(true)

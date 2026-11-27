@@ -1,6 +1,6 @@
 # Upass · 私人保管库
 
-用 [longbridge/nsh](https://github.com/longbridge/nsh/tree/v0.5.1) 和 Rust 做的 macOS 本地密码管理器。窗口、输入、列表和按钮由 NSH 的 AppKit 后端渲染，不是网页壳。无需账户或服务端。当前是 **0.1.1 验证版**，不是 Enpass 官方客户端，也未做独立安全审计。请从演示库开始，不要把重要密码的唯一副本迁入此版本。
+用 [longbridge/nsh](https://github.com/longbridge/nsh/tree/v0.5.1) 和 Rust 做的 macOS 本地密码管理器。窗口、输入、列表和按钮由 NSH 的 AppKit 后端渲染，不是网页壳。无需账户或服务端。当前是 **0.1.2 验证版**，不是 Enpass 官方客户端，也未做独立安全审计。请从演示库开始，不要把重要密码的唯一副本迁入此版本。
 
 ![Upass 浅色演示库](docs/light-vault.png)
 
@@ -12,7 +12,7 @@
 open dist/Upass.app
 ```
 
-另有 `dist/Upass-0.1.1-macOS-arm64.zip` 和同名 `.sha256`。本包是 Apple Silicon 构建、ad-hoc 签名、未公证，不需要在机器上安装 Rust 或 nsh 才能运行。目标是 macOS 14+；实际测试环境见 [验证记录](docs/VERIFICATION.md)。没有修改系统 Gatekeeper 设置。
+另有 `dist/Upass-0.1.2-macOS-arm64.zip` 和同名 `.sha256`。本包是 Apple Silicon 构建、ad-hoc 签名、未公证，不需要在机器上安装 Rust 或 nsh 才能运行。目标是 macOS 14+；实际测试环境见 [验证记录](docs/VERIFICATION.md)。没有修改系统 Gatekeeper 设置。
 
 1. **不想输入真实密码**：点「体验演示库」。有登录、银行卡和笔记的虚构样本，可以自由编辑，退出即丢弃。
 2. **试自己的库**：设一个至少 12 个字符的主密码。点「新建条目」在第三栏填写并保存；左侧分类和条目列表保持可见。点左栏现有标签可按标签查看条目和数量，也可点「新建标签」。从标签视图新建条目会自动带上该标签；编辑时可用中文或英文逗号分隔多个标签。生成器生成的是草稿，保存后才替换旧密码。
@@ -41,6 +41,12 @@ open dist/Upass.app
 ### Enpass JSON 迁移边界
 
 支持根对象的 `items[]` 与条目的 `fields[]` 文本值。读取名称、备注、收藏、文本标签，匹配用户名、密码、网址、TOTP 和部分银行卡字段。额外字段默认隐藏。**不导入附件、文件夹层级或历史记录**。跳过回收站和完全匹配的内容，不按名称覆盖旧条目；预览之后整批原子保存。不同版本/语言的导出结构可能不同，请在独立库先试、逐项核对并保留原库。明文导出文件不会被 Upass 删除或加密，请妥善处置。
+
+### 界面偏好
+
+按 `⌘,` 打开设置；锁定时也能调整界面，但不会显示保管库操作。外观可跟随 macOS，或固定为浅色、深色。浅色可选 Upass、GitHub Light、Solarized Light；深色可选 Upass、Dracula、Nord。语言可选简体中文、English 或跟随系统。切换即时生效，不翻译条目、标签或密码。
+
+偏好仅写入本机 `~/Library/Application Support/Upass/preferences.json`，与保管库及其加密备份分开。
 
 ### 快捷键
 

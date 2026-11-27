@@ -1,0 +1,303 @@
+//! Only interface copy is translated. Never look up record values, names or tags.
+use crate::preferences::english;
+pub fn tr(s: &str) -> &str {
+    if !english() {
+        return s;
+    }
+    match s {
+        "界面设置" => "Appearance",
+        "外观模式" => "Appearance mode",
+        "浅色主题" => "Light theme",
+        "深色主题" => "Dark theme",
+        "软件语言" => "Language",
+        "跟随系统" => "System",
+        "浅色" => "Light",
+        "深色" => "Dark",
+        "这些设置应用于这台 Mac 上的所有保管库。" => {
+            "These preferences apply to every vault on this Mac."
+        }
+        "无法保存本机偏好设置。" => "Could not save preferences on this Mac.",
+        "全部条目" => "All items",
+        "收藏夹" => "Favorites",
+        "登录项目" => "Logins",
+        "银行卡" => "Cards",
+        "安全笔记" => "Notes",
+        "密码检查" => "Password check",
+        "回收站" => "Trash",
+        "标签" => "Tags",
+        "新建标签" => "New tag",
+        "暂无标签" => "No tags yet",
+        "保管库设置" => "Settings",
+        "立即锁定" => "Lock vault",
+        "退出演示" => "Exit demo",
+        "新建条目" => "New item",
+        "编辑条目" => "Edit item",
+        "放弃修改" => "Discard",
+        "保存条目" => "Save item",
+        "返回条目" => "Back to items",
+        "返回" => "Back",
+        "收藏" => "Favorite",
+        "取消收藏" => "Unfavorite",
+        "编辑" => "Edit",
+        "复制" => "Copy",
+        "显示" => "Show",
+        "隐藏" => "Hide",
+        "打开网站" => "Open site",
+        "条目名称" => "Item name",
+        "条目类型" => "Item type",
+        "用户名" => "Username",
+        "密码" => "Password",
+        "网站" => "Website",
+        "持卡人" => "Cardholder",
+        "卡号" => "Card number",
+        "有效期" => "Expiry",
+        "账号或姓名" => "Account or name",
+        "保密字段" => "Secret value",
+        "网址或有效期" => "Website or expiry",
+        "密码生成器" => "Password generator",
+        "符号：开" => "Symbols: on",
+        "符号：关" => "Symbols: off",
+        "生成并填入" => "Generate and fill",
+        "生成后替换当前草稿中的密码。" => "Replaces the password in this draft.",
+        "动态验证码（选填，Base32 或 otpauth 链接）" => {
+            "One-time code (optional Base32 secret or otpauth URL)"
+        }
+        "TOTP 密钥" => "TOTP secret",
+        "动态验证码" => "One-time code",
+        "复制验证码" => "Copy code",
+        "自定义保密字段" => "Custom secret fields",
+        "添加字段" => "Add field",
+        "移除字段" => "Remove field",
+        "字段内容" => "Field value",
+        "字段名称" => "Field name",
+        "复制字段" => "Copy field",
+        "查看字段" => "Show field",
+        "收起字段" => "Hide field",
+        "备注" => "Notes",
+        "查看备注" => "Show notes",
+        "收起备注" => "Hide notes",
+        "写下需要保管的内容" => "Write a private note",
+        "例如：工作, 个人" => "e.g. Work, Personal",
+        "搜索名称、账号、标签" => "Search names, accounts, tags",
+        "输入标签名称" => "Enter a tag name",
+        "标签名称" => "Tag name",
+        "创建标签" => "Create tag",
+        "取消" => "Cancel",
+        "移入回收站" => "Move to trash",
+        "恢复条目" => "Restore item",
+        "永久删除" => "Delete permanently",
+        "确认永久删除" => "Confirm deletion",
+        "永久删除后无法从此库恢复。" => {
+            "This item cannot be recovered after deletion."
+        }
+        "放弃当前草稿？" => "Discard the current draft?",
+        "继续编辑" => "Keep editing",
+        "放弃并切换" => "Discard and continue",
+        "没有匹配的条目" => "No matching items",
+        "试试名称、标签或用户名中的其他关键词。" => {
+            "Try another name, tag or username."
+        }
+        "从第一个条目开始" => "Add your first item",
+        "添加登录信息、银行卡或一篇安全笔记。" => {
+            "Save a login, card or secure note."
+        }
+        "没有发现密码提醒" => "No password warnings",
+        "这里会列出缺失、少于 12 位或重复使用的登录密码。" => {
+            "Missing, short and reused login passwords appear here."
+        }
+        "回收站为空" => "Trash is empty",
+        "移入回收站的条目可以在这里恢复。" => "Restore deleted items here.",
+        "此标签还没有条目" => "No items with this tag",
+        "点「新建条目」，当前标签会自动填入。" => {
+            "Choose New item to create one with this tag."
+        }
+        "收藏夹为空" => "No favorites yet",
+        "在条目详情中点「收藏」，就能从这里快速找到。" => {
+            "Mark an item as a favorite to see it here."
+        }
+        "这个分类还没有条目" => "No items in this category",
+        "新建条目时可以选择相应的类别。" => "Create an item with the matching type.",
+        "WORKSPACE   /   编辑台" => "WORKSPACE",
+        "INDEX   /   索引" => "INDEX",
+        "RECORD   /   条目详情" => "RECORD   /   DETAIL",
+        "TAGS   /   标签" => "TAGS",
+        "PREFERENCES   /   本机" => "SETTINGS   /   LOCAL MAC",
+        "SECURITY   /   主密码" => "SECURITY   /   MASTER PASSWORD",
+        "LIBRARY   /   本机目录" => "LIBRARY   /   LOCAL MAC",
+        "   DEMO  /  演示库" => "   DEMO VAULT",
+        "  ·  已收藏" => "  ·  Favorite",
+        "演示模式 · 不写入磁盘" => "Demo vault · In memory only",
+        "本机保管库 · 加密存储" => "Local vault · Encrypted",
+        "⌘F 搜索     ⌘N 新建     ⌘, 设置" => "⌘F Search     ⌘N New     ⌘, Settings",
+        "私人保管库" => "Private vault",
+        "你的密码，只留在你的设备上。" => "Your passwords stay on your device.",
+        "创建你的保管库" => "Create your vault",
+        "恢复加密备份" => "Restore a backup",
+        "欢迎回来" => "Welcome back",
+        "设置一个只有你知道的主密码。无需注册，也没有找回密码的后门。" => {
+            "Choose a master password only you know. No account or password recovery service."
+        }
+        "输入创建备份时的主密码。验证成功后才会写入本机。" => {
+            "Enter the original master password to verify and restore the backup."
+        }
+        "输入主密码，解锁这台 Mac 上的私人保管库。" => {
+            "Enter your master password to unlock the vault on this Mac."
+        }
+        "主密码" => "Master password",
+        "至少 12 个字符" => "At least 12 characters",
+        "输入主密码" => "Enter master password",
+        "确认主密码" => "Confirm master password",
+        "再次输入主密码" => "Repeat master password",
+        "创建保管库" => "Create vault",
+        "验证并恢复" => "Verify and restore",
+        "解锁保管库" => "Unlock vault",
+        "体验演示库" => "Try demo vault",
+        "返回创建" => "Back to setup",
+        "从备份恢复" => "Restore from backup",
+        "切换或新建库" => "Switch or create vault",
+        "选择保管库" => "Choose vault",
+        "每个库使用独立的主密码。库名用于查找，不会加密。" => {
+            "Each vault uses its own master password. Vault names are not encrypted."
+        }
+        "新保管库名称" => "New vault name",
+        "例如：工作资料" => "e.g. Work",
+        "新建独立库" => "Create separate vault",
+        "隔离测试目录" => "Isolated test directory",
+        "临时演示库" => "Demo vault",
+        "演示数据只在内存中，退出后修改即丢弃。" => {
+            "Demo records live in memory. Changes are discarded on exit."
+        }
+        "隐私与锁定" => "Privacy and locking",
+        "5 分钟未在 Upass 操作后自动锁定。休眠或锁屏也会触发锁定。锁定会丢弃未保存的草稿。" => {
+            "Locks after 5 minutes of inactivity, on sleep or on screen lock. Unsaved drafts are discarded."
+        }
+        "使用复制按钮时，内容 30 秒后清除，不会清除随后复制的其他内容。" => {
+            "Copied secrets expire after 30 seconds. New clipboard content is left alone."
+        }
+        "在访达中显示文件" => "Show in Finder",
+        "更改主密码" => "Change master password",
+        "加密备份" => "Encrypted backup",
+        "保存加密备份" => "Save encrypted backup",
+        "保存独立的加密快照。请使用新文件名，恢复时需要备份创建时的主密码。要并排验证备份，可在锁定页新建独立库，然后选「从备份恢复」。" => {
+            "Save an encrypted snapshot under a new name. Restore it with its original master password in a separate vault."
+        }
+        "从 Enpass 迁移" => "Import from Enpass",
+        "支持 Enpass 6 明文 JSON。请在可信的本机目录中导出，导入后自行处理明文文件。Upass 不会更改原文件。" => {
+            "Export plain JSON from Enpass 6 to a trusted local folder. Upass leaves the original file unchanged; dispose of it securely after import."
+        }
+        "选择 JSON 并预览" => "Choose JSON and preview",
+        "取消导入" => "Cancel import",
+        "确认导入" => "Confirm import",
+        "附加文本字段保存为自定义保密字段。附件、文件夹、历史记录不在导入范围。" => {
+            "Additional text is saved as custom secret fields. Attachments, folders and history are not imported."
+        }
+        "更改并锁定" => "Change and lock",
+        "只更新本机保管库，不会更新此前的加密备份。完成后请使用新主密码重新解锁。" => {
+            "Only this vault will change. Existing backups keep their original password. Unlock again with your new password."
+        }
+        "当前主密码" => "Current master password",
+        "新主密码" => "New master password",
+        "确认新密码" => "Confirm new password",
+        "再次输入新密码" => "Repeat new password",
+        "条目已保存。" => "Item saved.",
+        "标签已创建。" => "Tag created.",
+        "条目已恢复。" => "Item restored.",
+        "已生成密码，保存后生效。" => "Password generated. Save the item to keep it.",
+        "条目已永久删除。" => "Item permanently deleted.",
+        "已移入回收站，可随时恢复。" => "Moved to trash. You can restore it later.",
+        "加密备份已保存。" => "Encrypted backup saved.",
+        "无法打开文件选择器。" => "Could not open the file picker.",
+        "无法打开保存面板。" => "Could not open the save dialog.",
+        "访达未能打开保管库目录。" => "Finder could not open the vault folder.",
+        "系统未能打开此网站。" => "Could not open the website.",
+        "已复制 · 剪贴板将在 30 秒后清除" => "Copied · Clipboard clears in 30 seconds",
+        "未能写入剪贴板。" => "Could not write to clipboard.",
+        "最多 64 个自定义字段。" => "Up to 64 custom fields are supported.",
+        "找不到条目。" => "Item not found.",
+        "这个标签已经存在。" => "This tag already exists.",
+        "请为条目填写名称。" => "Enter an item name.",
+        "无法解锁：主密码不正确，或文件已损坏。" => {
+            "Could not unlock: incorrect master password or damaged file."
+        }
+        "请输入一个 1–64 字符、不含逗号的标签名。" => {
+            "Enter a tag of 1–64 characters without commas."
+        }
+        "主密码至少需要 12 个字符。推荐使用一组较长的随机词语。" => {
+            "Use at least 12 characters for the master password. A long random passphrase is recommended."
+        }
+        "两次输入的主密码不一致。" => "The master passwords do not match.",
+        "未设置密码" => "Missing password",
+        "密码重复使用" => "Reused password",
+        "密码少于 12 位" => "Shorter than 12 characters",
+        "名称已存在，请选择已有保管库。" => "This vault name already exists.",
+        "无法读写保管库。请检查文件权限和剩余磁盘空间。" => {
+            "Cannot read or write the vault. Check file permissions and free disk space."
+        }
+        "密钥生成失败。" => "Key derivation failed.",
+        "保管库超过 16 MiB 上限。" => "Vault exceeds the 16 MiB limit.",
+        "无法识别保管库格式，文件未被更改。" => {
+            "Unknown vault format. The file has not been changed."
+        }
+        "保管库内容不完整。" => "Vault data is incomplete.",
+        "文件超过 16 MiB 上限。" => "File exceeds the 16 MiB limit.",
+        "无法创建文件，目标可能已存在。" => {
+            "Could not create the file. The destination may already exist."
+        }
+        "保管库已在另一个 Upass 窗口中打开。请先锁定或退出该窗口。" => {
+            "Vault is open in another Upass window. Lock or close that window first."
+        }
+        "演示库没有主密码。" => "The demo vault has no master password.",
+        "演示库不写入磁盘。" => "The demo vault is not saved to disk.",
+        "磁盘上的保管库已变化。为避免覆盖，请锁定后重新打开。" => {
+            "Vault changed on disk. Lock and reopen it to avoid overwriting changes."
+        }
+        "保管库已锁定。" => "Vault locked.",
+        "字段过长，请缩短后保存。" => "A field is too long. Shorten it before saving.",
+        "自定义字段最多 64 项，每项需有名称且值不得超过 8 KiB。" => {
+            "Use up to 64 named custom fields with values no larger than 8 KiB."
+        }
+        "已达到 1024 个独立标签的上限。" => "Limit of 1,024 separate tags reached.",
+        "保管库已达到 10,000 个条目上限。" => {
+            "Vault has reached the limit of 10,000 items."
+        }
+        "验证码密钥过长。" => "One-time code secret is too long.",
+        "验证码 URI 无效。" => "Invalid one-time code URI.",
+        "仅支持基于时间的 otpauth://totp 验证码。" => {
+            "Only time-based otpauth://totp codes are supported."
+        }
+        "验证码 URI 包含重复密钥。" => "Duplicate secret in one-time code URI.",
+        "不支持此验证码算法。" => "Unsupported one-time code algorithm.",
+        "仅支持 6 位或 8 位验证码。" => "Only 6- or 8-digit codes are supported.",
+        "验证码周期无效。" => "Invalid one-time code period.",
+        "验证码周期需在 1–300 秒之间。" => "Code period must be 1–300 seconds.",
+        "请输入 Base32 密钥或 otpauth://totp 链接。" => {
+            "Enter a Base32 secret or otpauth://totp URL."
+        }
+        "验证码密钥至少需要 80 位。" => "One-time code secret must be at least 80 bits.",
+        "名称限 1–32 个字，可使用文字、数字、空格、短横线和下划线。" => {
+            "Use 1–32 letters, numbers, spaces, hyphens or underscores."
+        }
+        "不支持符号链接保管库目录。" => "Symlinked vault folders are not supported.",
+        "导出文件中包含无法读取的条目，尚未导入。" => {
+            "Unreadable items in export. Nothing was imported."
+        }
+        "有条目缺少名称，尚未导入。请检查导出文件。" => {
+            "An item has no name. Check the export. Nothing was imported."
+        }
+        "存在非文本字段值；为避免数据丢失，尚未导入。" => {
+            "Non-text field values found. Nothing was imported to prevent data loss."
+        }
+        "无法读取 JSON。请选择 Enpass 导出的明文 JSON，而不是加密数据库。" => {
+            "Cannot read JSON. Choose a plain JSON export from Enpass, not its encrypted database."
+        }
+        "缺少 items 数组，这不是支持的 Enpass JSON 导出格式。" => {
+            "Missing items array. Unsupported Enpass export format."
+        }
+        "一次最多导入 10,000 个条目。" => "Import up to 10,000 items at a time.",
+        "无法打开导出文件。" => "Could not open export file.",
+        "请选择普通 JSON 文件。" => "Choose a regular JSON file.",
+        "读取失败，尚未导入。" => "Read failed. Nothing was imported.",
+        "导入文件超过 16 MiB 上限。" => "Import file exceeds the 16 MiB limit.",
+        _ => s,
+    }
+}

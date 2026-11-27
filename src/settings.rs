@@ -8,6 +8,110 @@ use nsh_core::{
     prelude::*,
 };
 use std::rc::Rc;
+fn choices<T: Copy + Eq + 'static>(
+    st: Store,
+    name: &'static str,
+    value: T,
+    options: &[(&'static str, T)],
+    set: fn(&mut crate::preferences::Prefs, T),
+) -> View {
+    let mut controls = row();
+    for &(caption, v) in options {
+        let active = v == value;
+        let text = if active {
+            format!("✓ {}", tr(caption))
+        } else {
+            tr(caption).to_owned()
+        };
+        controls = controls.child(action(text, active, move || st.set_pref(|p| set(p, v))));
+    }
+    row()
+        .py_2()
+        .justify_between()
+        .child(label(name, 14., INK))
+        .child(controls)
+}
+fn appearance(st: Store) -> View {
+    use crate::preferences::{Dark, Language, Light, Mode};
+    let p = st.prefs.get_untracked();
+    let line = || view().h(px(1.)).bg(LINE);
+    card()
+        .child(title("界面设置", 19.))
+        .child(label("这些设置应用于这台 Mac 上的所有保管库。", 13., MUTED))
+        .child(line())
+        .child(choices(
+            st,
+            "外观模式",
+            p.mode,
+            &[
+                ("跟随系统", Mode::System),
+                ("浅色", Mode::Light),
+                ("深色", Mode::Dark),
+            ],
+            |p, v| p.mode = v,
+        ))
+        .child(line())
+        .child(choices(
+            st,
+            "浅色主题",
+            p.light,
+            &[
+                ("Upass", Light::Upass),
+                ("GitHub Light", Light::GitHub),
+                ("Solarized Light", Light::Solarized),
+            ],
+            |p, v| p.light = v,
+        ))
+        .child(line())
+        .child(choices(
+            st,
+            "深色主题",
+            p.dark,
+            &[
+                ("Upass", Dark::Upass),
+                ("Dracula", Dark::Dracula),
+                ("Nord", Dark::Nord),
+            ],
+            |p, v| p.dark = v,
+        ))
+        .child(line())
+        .child(choices(
+            st,
+            "软件语言",
+            p.language,
+            &[
+                ("跟随系统", Language::System),
+                ("简体中文", Language::Chinese),
+                ("English", Language::English),
+            ],
+            |p, v| p.language = v,
+        ))
+}
+pub fn locked_settings(st: Store) -> impl IntoElement {
+    scroll().flex_1().bg(PAPER).child(
+        view().items_center().p_6().child(
+            view()
+                .w_full()
+                .max_w(px(650.))
+                .gap_4()
+                .child(
+                    row()
+                        .justify_between()
+                        .child(over("PREFERENCES   /   本机"))
+                        .child(action(
+                            "返回",
+                            false,
+                            escape_action(move || {
+                                st.say("");
+                                st.page.set(Page::Browse)
+                            }),
+                        )),
+                )
+                .child(appearance(st))
+                .child(label(move || tr(&st.message.get()).to_owned(), 13., ALERT)),
+        ),
+    )
+}
 fn importer(st: Store) -> View {
     let preview = signal_with(None::<Rc<Import>>, SignalEquals::Never);
     let pick = move || {
@@ -37,16 +141,27 @@ fn importer(st: Store) -> View {
         None => row().child(action("选择 JSON 并预览", false, pick)),
         Some(p) => {
             let count = p.len();
-            let summary = format!(
-                "待导入 {} 项 · 跳过 {} 项重复和 {} 项废弃条目",
-                count, p.duplicates, p.trash
-            );
+            let summary = if english() {
+                format!(
+                    "{count} to import · {} duplicates and {} trashed items skipped",
+                    p.duplicates, p.trash
+                )
+            } else {
+                format!(
+                    "待导入 {} 项 · 跳过 {} 项重复和 {} 项废弃条目",
+                    count, p.duplicates, p.trash
+                )
+            };
             let mut actions = row().child(action("取消导入", false, move || preview.set(None)));
             if count > 0 {
                 actions = actions.child(action("确认导入", true, move || {
                     if st.mutate(|r| p.apply(r)) {
                         preview.set(None);
-                        st.say(&format!("已导入 {count} 个条目。"));
+                        st.say(&if english() {
+                            format!("Imported {count} items.")
+                        } else {
+                            format!("已导入 {count} 个条目。")
+                        });
                     }
                 }));
             }
@@ -116,7 +231,10 @@ pub fn settings(st: Store) -> impl IntoElement {
             )
     };
     let info = info.child(label(
-        format!("{count} 个条目  ·  Argon2id  /  AES-256-GCM"),
+        format!(
+            "{count} {}  ·  Argon2id  /  AES-256-GCM",
+            if english() { "items" } else { "个条目" }
+        ),
         13.,
         GREEN,
     ));
@@ -150,6 +268,7 @@ pub fn settings(st: Store) -> impl IntoElement {
                 )),
         )
         .child(title("保管库设置", 28.))
+        .child(appearance(st))
         .child(info)
         .child(security);
     if !demo {
@@ -176,16 +295,15 @@ pub fn rekey(st: Store) -> impl IntoElement {
             st.lock();
         }
     };
-    let buttons = row()
-        .child(action(
-            "返回",
-            false,
-            escape_action(move || {
-                st.say("");
-                st.page.set(Page::Settings)
-            }),
-        ))
-        .child(action("更改并锁定", true, change));
+    let back = escape_action(move || {
+        st.say("");
+        st.page.set(Page::Settings)
+    });
+    on_key("mod+,", move |_| back());
+    let buttons =
+        row()
+            .child(action("返回", false, back))
+            .child(action("更改并锁定", true, change));
     let form = view()
         .w_full()
         .max_w(px(520.))

@@ -41,6 +41,7 @@ pub enum Page {
 #[derive(Clone, Copy)]
 pub struct Store {
     pub root: Signal<Result<std::path::PathBuf>>,
+    pub prefs: Signal<crate::preferences::Prefs>,
     pub vault_name: Signal<String>,
     pub session: Signal<Option<Rc<RefCell<Session>>>>,
     pub filter: Signal<Filter>,
@@ -52,8 +53,14 @@ pub struct Store {
 }
 impl Store {
     pub fn new() -> Self {
+        let root = crate::vault::home();
         Self {
-            root: signal(crate::vault::home()),
+            prefs: signal(
+                root.as_ref()
+                    .map(|p| crate::preferences::Prefs::load(p))
+                    .unwrap_or_default(),
+            ),
+            root: signal(root),
             vault_name: signal(crate::library::PERSONAL.to_owned()),
             session: signal_with(None, SignalEquals::Never),
             filter: signal(Filter::All),
@@ -62,6 +69,22 @@ impl Store {
             page: signal(Page::Browse),
             rev: signal(0),
             message: signal(String::new()),
+        }
+    }
+    pub fn set_pref(self, edit: impl FnOnce(&mut crate::preferences::Prefs)) {
+        let mut next = self.prefs.get_untracked();
+        edit(&mut next);
+        if next == self.prefs.get_untracked() {
+            return;
+        }
+        if self
+            .root
+            .with_untracked(|r| r.as_ref().is_ok_and(|root| next.save(root).is_ok()))
+        {
+            self.say("");
+            self.prefs.set(next);
+        } else {
+            self.say("无法保存本机偏好设置。");
         }
     }
     pub fn begin(self, s: Session) {

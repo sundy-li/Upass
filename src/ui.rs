@@ -1,24 +1,42 @@
 use crate::model::Kind;
+pub use crate::{
+    i18n::tr,
+    preferences::{
+        Tone,
+        Tone::{
+            Accent as GREEN, Alert as ALERT, Card as CARD, Ink as INK, Line as LINE,
+            Muted as MUTED, OnAccent as ON_GREEN, Paper as PAPER, Rail as RAIL,
+            RailHighlight as BRASS, RailSecondary as MINT, RailSelection as RAIL_SEL,
+            RailText as CREAM, Wash as WASH,
+        },
+        english,
+    },
+};
 use nsh_base::{button, input};
 use nsh_core::{element::ImageSrc, prelude::*};
-pub const PAPER: AdaptiveColor = AdaptiveColor::rgb(0xf7f7f1, 0x18211f);
-pub const CARD: AdaptiveColor = AdaptiveColor::rgb(0xffffff, 0x212d29);
-pub const INK: AdaptiveColor = AdaptiveColor::rgb(0x162e29, 0xf2f4e9);
-pub const MUTED: AdaptiveColor = AdaptiveColor::rgb(0x576962, 0xb2c2b7);
-pub const LINE: AdaptiveColor = AdaptiveColor::rgb(0xd5ded4, 0x43544b);
-pub const GREEN: AdaptiveColor = AdaptiveColor::rgb(0x16634e, 0x99dfb5);
-pub const ON_GREEN: AdaptiveColor = AdaptiveColor::rgb(0xffffff, 0x102d22);
-pub const WASH: AdaptiveColor = AdaptiveColor::rgb(0xe1eee2, 0x2b473b);
-pub const RAIL: AdaptiveColor = AdaptiveColor::rgb(0x103c32, 0x0d3029);
-pub const RAIL_SEL: AdaptiveColor = AdaptiveColor::rgb(0x285346, 0x285346);
-pub const CREAM: AdaptiveColor = AdaptiveColor::rgb(0xf8f6dc, 0xf8f6dc);
-pub const MINT: AdaptiveColor = AdaptiveColor::rgb(0xb8d0b4, 0xb8d0b4);
-pub const BRASS: AdaptiveColor = AdaptiveColor::rgb(0xf5c575, 0xf5c575);
-pub const ALERT: AdaptiveColor = AdaptiveColor::rgb(0x9b422e, 0xffad91);
-pub fn label(t: impl IntoReactive<SharedString>, size: f32, tone: AdaptiveColor) -> Text {
-    text(t).text_size(px(size)).text_color(tone)
+/// Static labels are UI copy; owned strings (including user data) and dynamic values are verbatim.
+pub trait UiText {
+    fn rendered(self) -> Reactive<SharedString>;
 }
-pub fn title(t: impl IntoReactive<SharedString>, size: f32) -> Text {
+impl UiText for &'static str {
+    fn rendered(self) -> Reactive<SharedString> {
+        tr(self).into_reactive()
+    }
+}
+impl UiText for String {
+    fn rendered(self) -> Reactive<SharedString> {
+        self.into_reactive()
+    }
+}
+impl<F: Fn() -> T + 'static, T: Into<SharedString>> UiText for F {
+    fn rendered(self) -> Reactive<SharedString> {
+        self.into_reactive()
+    }
+}
+pub fn label(t: impl UiText, size: f32, tone: Tone) -> Text {
+    text(t.rendered()).text_size(px(size)).text_color(tone)
+}
+pub fn title(t: impl UiText, size: f32) -> Text {
     label(t, size, INK).font_weight(FontWeight::BOLD)
 }
 pub fn over(t: &'static str) -> Text {
@@ -38,11 +56,7 @@ pub fn card() -> View {
         .p_4()
         .gap_2()
 }
-pub fn action(
-    t: impl IntoReactive<SharedString>,
-    primary: bool,
-    run: impl Fn() + 'static,
-) -> impl IntoElement {
+pub fn action(t: impl UiText, primary: bool, run: impl Fn() + 'static) -> impl IntoElement {
     button()
         .on_press(run)
         .px_3()
@@ -70,8 +84,8 @@ pub fn bound_field(
     input()
         .value(get)
         .on_change(move |v: &str| put(v))
-        .placeholder(hint)
-        .label(hint)
+        .placeholder(tr(hint))
+        .label(tr(hint))
         .placeholder_color(|| color(MUTED))
         .masked(secure)
         .auto_correct(false)
@@ -151,8 +165,13 @@ pub fn nav(
     selected: impl Fn() -> bool + 'static,
     run: impl Fn() + 'static,
 ) -> AnyElement {
+    let t = if count.is_some() { t } else { tr(t) };
     let name = if count.is_some() {
-        format!("标签：{t}")
+        if english() {
+            format!("Tag: {t}")
+        } else {
+            format!("标签：{t}")
+        }
     } else {
         t.to_owned()
     };

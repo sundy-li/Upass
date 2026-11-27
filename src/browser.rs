@@ -26,6 +26,13 @@ pub fn browse(st: Store) -> impl IntoElement {
     let search = element_ref();
     on_key("mod+f", move |_| search.focus());
     on_key("mod+n", move |_| new_entry());
+    let open_settings = move || {
+        navigate(mode, move || {
+            st.say("");
+            st.page.set(Page::Settings)
+        })
+    };
+    on_key("mod+,", move |_| open_settings());
     let demo = st.read(|s| s.is_demo());
     let mut rail = view()
         .w(px(175.))
@@ -43,9 +50,13 @@ pub fn browse(st: Store) -> impl IntoElement {
         .child(
             label(
                 if demo {
-                    "   DEMO  /  演示库".into()
+                    tr("   DEMO  /  演示库").into()
                 } else {
-                    format!("   本机  /  {}", st.vault_name.get_untracked())
+                    format!(
+                        "   {}  /  {}",
+                        if english() { "LOCAL" } else { "本机" },
+                        st.vault_name.get_untracked()
+                    )
                 },
                 11.,
                 BRASS,
@@ -131,18 +142,7 @@ pub fn browse(st: Store) -> impl IntoElement {
         .child(tags);
     rail = rail
         .child(scroll().flex_1().child(sections))
-        .child(nav(
-            "保管库设置",
-            "settings",
-            None,
-            || false,
-            move || {
-                navigate(mode, move || {
-                    st.say("");
-                    st.page.set(Page::Settings)
-                })
-            },
-        ))
+        .child(nav("保管库设置", "settings", None, || false, open_settings))
         .child(nav(
             if demo { "退出演示" } else { "立即锁定" },
             "lock",
@@ -196,8 +196,8 @@ pub fn browse(st: Store) -> impl IntoElement {
                                         .map(|x| {
                                             format!(
                                                 "{}{}",
-                                                x.1.label(),
-                                                if x.2 { "  ·  已收藏" } else { "" }
+                                                tr(x.1.label()),
+                                                if x.2 { tr("  ·  已收藏") } else { "" }
                                             )
                                         })
                                         .unwrap_or_default()
@@ -224,9 +224,15 @@ pub fn browse(st: Store) -> impl IntoElement {
             row()
                 .justify_between()
                 .child(
-                    title(move || st.filter.get().label().to_owned(), 21.)
-                        .flex_1()
-                        .number_of_lines(1),
+                    title(
+                        move || match st.filter.get() {
+                            Filter::Tag(name) => name,
+                            f => tr(f.label()).to_owned(),
+                        },
+                        21.,
+                    )
+                    .flex_1()
+                    .number_of_lines(1),
                 )
                 .child(label(
                     move || format!("{:02}", ids.with(|v| v.len())),
@@ -327,9 +333,9 @@ fn navigate(mode: Signal<Inspector>, next: impl FnOnce() + 'static) {
         return;
     }
     let answer = nsh_base::alert_dialog()
-        .title("放弃当前草稿？")
-        .cancel("stay", "继续编辑")
-        .destructive("discard", "放弃并切换")
+        .title(tr("放弃当前草稿？"))
+        .cancel("stay", tr("继续编辑"))
+        .destructive("discard", tr("放弃并切换"))
         .show();
     spawn(async move {
         if answer
@@ -429,7 +435,7 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
             }
             if private {
                 buttons = buttons.child(action(
-                    move || if reveal.get() { "隐藏" } else { "显示" },
+                    move || tr(if reveal.get() { "隐藏" } else { "显示" }),
                     false,
                     move || reveal.set(!reveal.get_untracked()),
                 ));
@@ -477,7 +483,14 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
                         .justify_between()
                         .child(label("动态验证码", 12., MUTED))
                         .child(label(
-                            move || format!("{} 秒后刷新", period - now.get() % period),
+                            move || {
+                                let s = period - now.get() % period;
+                                if english() {
+                                    format!("Refreshes in {s}s")
+                                } else {
+                                    format!("{s} 秒后刷新")
+                                }
+                            },
                             12.,
                             MUTED,
                         )),
@@ -525,11 +538,11 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
                     .child(action("复制字段", false, move || st.copy(&copy)))
                     .child(action(
                         move || {
-                            if shown.get() {
+                            tr(if shown.get() {
                                 "收起字段"
                             } else {
                                 "查看字段"
-                            }
+                            })
                         },
                         false,
                         move || shown.set(!shown.get_untracked()),
@@ -548,11 +561,11 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
                         .child(label("备注", 12., MUTED))
                         .child(action(
                             move || {
-                                if show_notes.get() {
+                                tr(if show_notes.get() {
                                     "收起备注"
                                 } else {
                                     "查看备注"
-                                }
+                                })
                             },
                             false,
                             move || show_notes.set(!show_notes.get_untracked()),
@@ -572,17 +585,36 @@ fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
         );
     }
     if !e.tags.is_empty() {
-        content = content.child(label(format!("标签    {}", e.tags), 13., GREEN));
+        content = content.child(label(format!("{}    {}", tr("标签"), e.tags), 13., GREEN));
     }
     if let Some(r) = st.read(|s| s.data.risk(&e)) {
-        content = content.child(label(format!("密码提醒   /   {r}"), 13., ALERT));
+        content = content.child(label(
+            format!(
+                "{}   /   {}",
+                if english() {
+                    "Password warning"
+                } else {
+                    "密码提醒"
+                },
+                tr(r)
+            ),
+            13.,
+            ALERT,
+        ));
     }
     let date = Local
         .timestamp_opt(e.updated, 0)
         .single()
         .map(|d| d.format("%Y-%m-%d  %H:%M").to_string())
         .unwrap_or_default();
-    content = content.child(label(format!("最后编辑    {date}"), 12., MUTED));
+    content = content.child(label(
+        format!(
+            "{}    {date}",
+            if english() { "Updated" } else { "最后编辑" }
+        ),
+        12.,
+        MUTED,
+    ));
     if e.trashed {
         content = content.child(
             when(

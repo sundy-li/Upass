@@ -1,0 +1,40 @@
+import {expect, open, test} from 'nsh/test';
+
+test('settings shortcut, light/dark palettes, language and restart', async () => {
+  const opts = {width: 890, height: 570, locale: 'en-US'};
+  const app = await open('.', opts);
+  await app.waitFor('隔离测试目录');
+  await app.keyboard.press('mod+,');
+  await app.waitFor('界面设置');
+  expect(app.texts()).not.toContain('保存加密备份');
+  // Mode already follows macOS; the unchecked System button belongs to Language.
+  await app.press('跟随系统');
+  await app.waitFor('Appearance');
+  await app.press('简体中文');
+  await app.waitFor('界面设置');
+  await app.press('GitHub Light');
+  await app.waitFor('✓ GitHub Light');
+  await app.press('深色');
+  await app.press('Nord');
+  await app.press('English');
+  await app.waitFor('Appearance');
+  await app.keyboard.press('escape');
+  await app.press('Try demo vault');
+  await app.waitFor('All items');
+  await app.type('Search names, accounts, tags', 'Arc');
+  await app.keyboard.press('mod+,');
+  await app.waitFor('✓ Nord');
+  await app.screenshot('docs/settings-nord.png');
+  await app.keyboard.press('escape');
+  expect(app.value('Search names, accounts, tags')).toBe('Arc');
+  await app.waitFor('Arc 工作空间');
+  await app.press('New item');
+  await app.waitFor('Save item');
+  const again = await open('.', opts);
+  await again.waitFor('Isolated test directory');
+  await again.keyboard.press('mod+,');
+  await again.waitFor('✓ Dark');
+  expect(again.texts()).toContain('✓ Nord');
+  expect(again.texts()).toContain('✓ GitHub Light');
+  expect(again.texts()).toContain('✓ English');
+});

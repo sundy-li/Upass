@@ -45,7 +45,7 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
         }
         if let Err(m) = d.validate() {
             st.say(m);
-            warning.set(m.into());
+            warning.set(tr(m).into());
             return;
         }
         if st.mutate(move |r| r.put(d)) {
@@ -160,7 +160,7 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
 }
 fn field_row(title: &'static str, input: Input) -> View {
     row()
-        .child(label(title, 13., MUTED).w(px(54.)))
+        .child(label(title, 13., MUTED).w(px(if english() { 82. } else { 54. })))
         .child(input.flex_1())
 }
 fn custom_fields(st: Store, fields: Signal<Vec<(usize, CustomField)>>) -> View {
@@ -234,7 +234,13 @@ fn generator(st: Store, pass: Signal<String>) -> View {
     let tools = move || {
         row()
             .child(action(
-                move || format!("长度：{} 位", len.get()),
+                move || {
+                    if english() {
+                        format!("Length: {}", len.get())
+                    } else {
+                        format!("长度：{} 位", len.get())
+                    }
+                },
                 false,
                 move || {
                     len.set(match len.get_untracked() {
@@ -246,11 +252,11 @@ fn generator(st: Store, pass: Signal<String>) -> View {
             ))
             .child(action(
                 move || {
-                    if symbols.get() {
+                    tr(if symbols.get() {
                         "符号：开"
                     } else {
                         "符号：关"
-                    }
+                    })
                 },
                 false,
                 move || symbols.set(!symbols.get_untracked()),
