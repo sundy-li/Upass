@@ -1,6 +1,32 @@
 use crate::{model::*, vault::*};
 use std::{fs, os::unix::fs::PermissionsExt};
 use tempfile::tempdir;
+#[test]
+fn tag_catalog_is_backward_compatible_and_counts_only_live_distinct_entries() {
+    let mut records: Records = serde_json::from_str(r#"{"entries":[]}"#).unwrap();
+    records.create_tag(" Work ").unwrap();
+    records.create_tag("Empty").unwrap();
+    assert!(records.create_tag("work").is_err());
+    assert!(records.create_tag("a，b").is_err());
+    let mut e = sample();
+    e.tags = "work， Work , Workshop, 个人".into();
+    records.put(e).unwrap();
+    let mut trash = sample();
+    trash.tags = "WORK, hidden".into();
+    trash.trashed = true;
+    records.put(trash).unwrap();
+    let restored: Records = serde_json::from_slice(&serde_json::to_vec(&records).unwrap()).unwrap();
+    assert_eq!(
+        restored.tag_counts(),
+        [
+            ("Empty".into(), 0),
+            ("Work".into(), 1),
+            ("Workshop".into(), 1),
+            ("个人".into(), 1)
+        ]
+    );
+    assert_eq!(join_tags("A， b, a,  "), "A, b");
+}
 const PASS: &str = "Example-only master phrase!";
 fn sample() -> Entry {
     let mut e = Entry::blank(Kind::Login);

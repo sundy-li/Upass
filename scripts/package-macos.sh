@@ -18,7 +18,8 @@ done
 codesign --force --options runtime --sign - "$app"
 codesign --verify --strict --verbose=2 "$app"
 arch=$(uname -m)
-zip="Upass-0.1.0-macOS-$arch.zip"
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+zip="Upass-$version-macOS-$arch.zip"
 ditto -c -k --keepParent "$app" "dist/$zip"
 (cd dist && shasum -a 256 "$zip" > "$zip.sha256")
 printf 'Ready: %s\n' "$app" "dist/$zip"

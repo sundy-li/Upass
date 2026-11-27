@@ -55,7 +55,11 @@ fn choose(st: Store, choosing: Signal<bool>, restore: Signal<Option<PathBuf>>) -
                         Err(m) => err.set(m.into()),
                     }
                 }))
-                .child(action("返回", false, move || choosing.set(false))),
+                .child(action(
+                    "返回",
+                    false,
+                    escape_action(move || choosing.set(false)),
+                )),
         )
 }
 pub fn gate(st: Store) -> impl IntoElement {
@@ -200,7 +204,8 @@ pub fn gate(st: Store) -> impl IntoElement {
                         st.begin(Session::demo())
                     }))
                     .child(if is_restore {
-                        action("返回创建", false, move || restore.set(None)).into_element()
+                        action("返回创建", false, escape_action(move || restore.set(None)))
+                            .into_element()
                     } else if new {
                         action("从备份恢复", false, move || {
                             spawn(async move {

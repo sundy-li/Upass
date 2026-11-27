@@ -7,5 +7,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.press("体验演示库");
     await app.waitFor("复制验证码");
     await app.screenshot(`docs/${colorScheme}-vault.png`);
+    await app.press("label:标签：工作");
+    await app.press("新建条目");
+    await app.waitFor("条目名称");
+    await app.screenshot(`docs/${colorScheme}-new-entry.png`);
   });
 }

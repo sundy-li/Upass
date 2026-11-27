@@ -140,10 +140,14 @@ pub fn settings(st: Store) -> impl IntoElement {
             row()
                 .justify_between()
                 .child(over("PREFERENCES   /   本机"))
-                .child(action("返回条目", true, move || {
-                    st.say("");
-                    st.page.set(Page::Browse)
-                })),
+                .child(action(
+                    "返回条目",
+                    true,
+                    escape_action(move || {
+                        st.say("");
+                        st.page.set(Page::Browse)
+                    }),
+                )),
         )
         .child(title("保管库设置", 28.))
         .child(info)
@@ -173,10 +177,14 @@ pub fn rekey(st: Store) -> impl IntoElement {
         }
     };
     let buttons = row()
-        .child(action("返回", false, move || {
-            st.say("");
-            st.page.set(Page::Settings)
-        }))
+        .child(action(
+            "返回",
+            false,
+            escape_action(move || {
+                st.say("");
+                st.page.set(Page::Settings)
+            }),
+        ))
         .child(action("更改并锁定", true, change));
     let form = view()
         .w_full()

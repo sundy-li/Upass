@@ -107,6 +107,7 @@ pub fn glyph(name: &str, size: f32, rail: bool) -> impl IntoElement {
         "note" => "M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6",
         "audit" => "M12 2 3 6v6c0 5 5 8 9 10 4-2 9-5 9-10V6z M8 12l3 3 5-6",
         "trash" => "M3 6h18 M8 6V3h8v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
+        "tag" => "M3 3h8l10 10-8 8L3 11z M7.5 7.5h.01",
         "lock" => "M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3",
         "settings" => "M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6",
         _ => "M4 12h16 M12 4v16",
@@ -131,15 +132,33 @@ pub fn badge(k: Kind, size: f32) -> View {
         .justify_center()
         .child(glyph(kind_icon(k), size * 0.56, false))
 }
+/// Bind only while the page owning the back/cancel button is mounted.
+pub fn escape_action(run: impl Fn() + Copy + 'static) -> impl Fn() + Copy {
+    on_key_with(
+        "escape",
+        nsh_core::element::KeyOptions {
+            when: nsh_core::keymap::When::Always,
+            ..Default::default()
+        },
+        move |_| run(),
+    );
+    run
+}
 pub fn nav(
-    t: &'static str,
+    t: &str,
     icon: &'static str,
+    count: Option<usize>,
     selected: impl Fn() -> bool + 'static,
     run: impl Fn() + 'static,
-) -> impl IntoElement {
-    button()
+) -> AnyElement {
+    let name = if count.is_some() {
+        format!("标签：{t}")
+    } else {
+        t.to_owned()
+    };
+    let b = button()
         .on_press(run)
-        .accessibility_label(t)
+        .accessibility_label(name)
         .flex_row()
         .gap_3()
         .items_center()
@@ -151,7 +170,12 @@ pub fn nav(
         .active(|s| s.opacity(0.7))
         .focus_visible(|s| s.outline(px(1.)).outline_color(MINT))
         .child(glyph(icon, 17., true))
-        .child(label(t, 13., CREAM))
+        .child(label(t.to_owned(), 13., CREAM).flex_1().number_of_lines(1));
+    if let Some(n) = count {
+        b.child(label(n.to_string(), 12., MINT)).into_element()
+    } else {
+        b.into_element()
+    }
 }
 pub fn item_button(
     selected: impl Fn() -> bool + 'static,

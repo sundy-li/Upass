@@ -1,6 +1,6 @@
 use crate::{
     model::{Entry, Kind, website},
-    state::{Filter, Page, Store},
+    state::{Filter, Inspector, Page, Store},
     ui::*,
 };
 use chrono::{Local, TimeZone, Utc};
@@ -8,6 +8,16 @@ use nsh_core::prelude::*;
 use std::time::Duration;
 
 pub fn browse(st: Store) -> impl IntoElement {
+    let mode = signal(Inspector::Detail);
+    let new_entry = move || {
+        if mode.get_untracked() == Inspector::Edit(None) {
+            return;
+        }
+        navigate(mode, move || {
+            st.say("");
+            mode.set(Inspector::Edit(None));
+        });
+    };
     let ids = computed(move || st.visible());
     let current = computed(move || {
         let sel = st.selected.get();
@@ -15,10 +25,7 @@ pub fn browse(st: Store) -> impl IntoElement {
     });
     let search = element_ref();
     on_key("mod+f", move |_| search.focus());
-    on_key("mod+n", move |_| {
-        st.say("");
-        st.page.set(Page::Edit(None))
-    });
+    on_key("mod+n", move |_| new_entry());
     let demo = st.read(|s| s.is_demo());
     let mut rail = view()
         .w(px(175.))
@@ -47,6 +54,13 @@ pub fn browse(st: Store) -> impl IntoElement {
             .number_of_lines(1)
             .letter_spacing(px(0.5)),
         );
+    let mut sections = view().gap_1();
+    let pick_filter = move |f: Filter| {
+        navigate(mode, move || {
+            mode.set(Inspector::Detail);
+            st.pick(f);
+        })
+    };
     for f in [
         Filter::All,
         Filter::Star,
@@ -57,7 +71,7 @@ pub fn browse(st: Store) -> impl IntoElement {
         Filter::Trash,
     ] {
         if f == Filter::Type(Kind::Login) || f == Filter::Risk {
-            rail = rail.child(view().h(px(1.)).bg(RAIL_SEL).my_2());
+            sections = sections.child(view().h(px(1.)).bg(RAIL_SEL).my_2());
         }
         let icon = match f {
             Filter::All => "all",
@@ -65,28 +79,74 @@ pub fn browse(st: Store) -> impl IntoElement {
             Filter::Type(k) => kind_icon(k),
             Filter::Risk => "audit",
             Filter::Trash => "trash",
+            Filter::Tag(_) => "tag",
         };
-        rail = rail.child(nav(
+        let selected = f.clone();
+        let dest = f.clone();
+        sections = sections.child(nav(
             f.label(),
             icon,
-            move || st.filter.get() == f,
-            move || st.pick(f),
+            None,
+            move || st.filter.get() == selected,
+            move || pick_filter(dest.clone()),
         ));
     }
+    let tags = dynamic(move || {
+        st.rev.get();
+        let counts = st.read(|s| s.data.tag_counts());
+        if counts.is_empty() {
+            return view().px_2().child(label("暂无标签", 12., MINT));
+        }
+        let mut rows = view().gap_1();
+        for (name, n) in counts {
+            let dest = Filter::Tag(name.clone());
+            let selected = dest.clone();
+            rows = rows.child(nav(
+                &name,
+                "tag",
+                Some(n),
+                move || st.filter.get() == selected,
+                move || pick_filter(dest.clone()),
+            ));
+        }
+        rows
+    });
+    let add_tag = move || {
+        if mode.get_untracked() != Inspector::NewTag {
+            navigate(mode, move || {
+                st.say("");
+                mode.set(Inspector::NewTag);
+            });
+        }
+    };
+    sections = sections
+        .child(view().h(px(1.)).bg(RAIL_SEL).my_2())
+        .child(
+            row()
+                .justify_between()
+                .px_1()
+                .child(label("标签", 13., MINT))
+                .child(action("新建标签", false, add_tag)),
+        )
+        .child(tags);
     rail = rail
-        .child(view().flex_1())
+        .child(scroll().flex_1().child(sections))
         .child(nav(
             "保管库设置",
             "settings",
+            None,
             || false,
             move || {
-                st.say("");
-                st.page.set(Page::Settings)
+                navigate(mode, move || {
+                    st.say("");
+                    st.page.set(Page::Settings)
+                })
             },
         ))
         .child(nav(
             if demo { "退出演示" } else { "立即锁定" },
             "lock",
+            None,
             || false,
             move || st.lock(),
         ));
@@ -106,8 +166,12 @@ pub fn browse(st: Store) -> impl IntoElement {
             item_button(
                 move || current.get() == id.get(),
                 move || {
-                    st.selected.set(id.get_untracked());
-                    st.say("");
+                    let dest = id.get_untracked();
+                    navigate(mode, move || {
+                        st.selected.set(dest);
+                        mode.set(Inspector::Detail);
+                        st.say("");
+                    });
                 },
                 row()
                     .child(dynamic(move || {
@@ -159,7 +223,11 @@ pub fn browse(st: Store) -> impl IntoElement {
         .child(
             row()
                 .justify_between()
-                .child(title(move || st.filter.get().label(), 21.))
+                .child(
+                    title(move || st.filter.get().label().to_owned(), 21.)
+                        .flex_1()
+                        .number_of_lines(1),
+                )
                 .child(label(
                     move || format!("{:02}", ids.with(|v| v.len())),
                     15.,
@@ -167,15 +235,17 @@ pub fn browse(st: Store) -> impl IntoElement {
                 )),
         )
         .child(field("搜索名称、账号、标签", st.query, false).element_ref(&search))
-        .child(action("新建条目", true, move || {
-            st.say("");
-            st.page.set(Page::Edit(None));
-        }))
+        .child(action("新建条目", true, new_entry))
         .child(list);
     let inspector = dynamic(move || {
+        match mode.get() {
+            Inspector::NewTag => return tag_editor(st, mode).into_element(),
+            Inspector::Edit(id) => return crate::editor::editor(st, id, mode).into_element(),
+            Inspector::Detail => {}
+        }
         st.rev.get();
         match current.get().and_then(|id| st.entry(id)) {
-            Some(e) => detail(st, e).into_element(),
+            Some(e) => detail(st, e, mode).into_element(),
             None => {
                 let q = st.query.get();
                 let f = st.filter.get();
@@ -189,6 +259,9 @@ pub fn browse(st: Store) -> impl IntoElement {
                             "这里会列出缺失、少于 12 位或重复使用的登录密码。",
                         ),
                         Filter::Trash => ("回收站为空", "移入回收站的条目可以在这里恢复。"),
+                        Filter::Tag(_) => {
+                            ("此标签还没有条目", "点「新建条目」，当前标签会自动填入。")
+                        }
                         Filter::Star => {
                             ("收藏夹为空", "在条目详情中点「收藏」，就能从这里快速找到。")
                         }
@@ -215,7 +288,59 @@ pub fn browse(st: Store) -> impl IntoElement {
         .child(index)
         .child(view().flex_1().bg(PAPER).child(inspector))
 }
-fn detail(st: Store, e: Entry) -> impl IntoElement {
+fn tag_editor(st: Store, mode: Signal<Inspector>) -> View {
+    let name = signal(String::new());
+    let save = move || {
+        let t = name.get_untracked().trim().to_owned();
+        if st.mutate(|r| r.create_tag(&t)) {
+            st.pick(Filter::Tag(t));
+            mode.set(Inspector::Detail);
+            st.say("标签已创建。");
+        }
+    };
+    let back = escape_action(move || {
+        st.say("");
+        mode.set(Inspector::Detail);
+    });
+    view()
+        .flex_1()
+        .p_5()
+        .gap_4()
+        .child(over("TAGS   /   标签"))
+        .child(title("新建标签", 24.))
+        .child(named(
+            "标签名称",
+            field("输入标签名称", name, false)
+                .auto_focus(true)
+                .on_submit(move |_: &str| save()),
+        ))
+        .child(
+            row()
+                .child(action("返回", false, back))
+                .child(action("创建标签", true, save)),
+        )
+}
+/// Navigation from either persistent column must not silently destroy a draft.
+fn navigate(mode: Signal<Inspector>, next: impl FnOnce() + 'static) {
+    if mode.get_untracked() == Inspector::Detail {
+        next();
+        return;
+    }
+    let answer = nsh_base::alert_dialog()
+        .title("放弃当前草稿？")
+        .cancel("stay", "继续编辑")
+        .destructive("discard", "放弃并切换")
+        .show();
+    spawn(async move {
+        if answer
+            .await
+            .is_ok_and(|a| a.action.as_deref() == Some("discard"))
+        {
+            next();
+        }
+    });
+}
+fn detail(st: Store, e: Entry, mode: Signal<Inspector>) -> impl IntoElement {
     let id = e.id;
     let kind = e.kind;
     let reveal = signal(false);
@@ -242,7 +367,7 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
             ))
             .child(action("编辑", true, move || {
                 st.say("");
-                st.page.set(Page::Edit(Some(id)))
+                mode.set(Inspector::Edit(Some(id)))
             }));
     } else {
         actions = actions.child(action("恢复条目", true, move || {

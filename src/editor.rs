@@ -1,17 +1,21 @@
 use crate::{
     model::{CustomField, Entry, Kind, generate},
-    state::{Filter, Page, Store},
+    state::{Filter, Inspector, Store},
     ui::*,
 };
 use nsh_core::prelude::*;
-pub fn editor(st: Store, id: Option<u64>) -> impl IntoElement {
+pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoElement {
     let f = st.filter.get_untracked();
     let e = id.and_then(|i| st.entry(i)).unwrap_or_else(|| {
-        Entry::blank(if let Filter::Type(k) = f {
+        let mut entry = Entry::blank(if let Filter::Type(k) = f {
             k
         } else {
             Kind::Login
-        })
+        });
+        if let Filter::Tag(ref tag) = f {
+            entry.tags = tag.clone();
+        }
+        entry
     });
     let key = e.id;
     let k = signal(e.kind);
@@ -28,7 +32,7 @@ pub fn editor(st: Store, id: Option<u64>) -> impl IntoElement {
         let mut d = e.clone();
         d.kind = k.get_untracked();
         d.title = name.get_untracked();
-        d.tags = tags.get_untracked();
+        d.tags = crate::model::join_tags(&tags.get_untracked());
         d.notes = notes.get_untracked();
         d.custom = fields.with_untracked(|v| v.iter().map(|(_, f)| f.clone()).collect());
         if d.kind != Kind::Note {
@@ -45,8 +49,15 @@ pub fn editor(st: Store, id: Option<u64>) -> impl IntoElement {
             return;
         }
         if st.mutate(move |r| r.put(d)) {
-            st.pick(Filter::All);
+            // Stay in the current category/search if the saved entry belongs there.
+            if !st.visible().contains(&key) {
+                st.query.set(String::new());
+                if !st.visible().contains(&key) {
+                    st.filter.set(Filter::All);
+                }
+            }
             st.selected.set(Some(key));
+            mode.set(Inspector::Detail);
             st.say("条目已保存。");
         }
     });
@@ -69,10 +80,14 @@ pub fn editor(st: Store, id: Option<u64>) -> impl IntoElement {
         )
         .child(
             row()
-                .child(action("放弃修改", false, move || {
-                    st.say("");
-                    st.page.set(Page::Browse)
-                }))
+                .child(action(
+                    "放弃修改",
+                    false,
+                    escape_action(move || {
+                        st.say("");
+                        mode.set(Inspector::Detail)
+                    }),
+                ))
                 .child(action("保存条目", true, move || save())),
         );
     let mut types = row().child(label("条目类型", 12., MUTED));
@@ -92,19 +107,20 @@ pub fn editor(st: Store, id: Option<u64>) -> impl IntoElement {
         }
         view()
             .gap_3()
-            .child(named(kind.account(), field("账号或姓名", user, false)))
-            .child(named(kind.secret(), field("保密字段", pass, true)))
-            .child(named(kind.extra(), field("网址或有效期", site, false)))
+            .child(field_row(kind.account(), field("账号或姓名", user, false)))
+            .child(field_row(kind.secret(), field("保密字段", pass, true)))
+            .child(field_row(kind.extra(), field("网址或有效期", site, false)))
     });
     let form = view()
         .w_full()
         .max_w(px(690.))
         .gap_3()
+        .child(
+            row()
+                .child(dynamic(move || badge(k.get(), 39.)))
+                .child(field("条目名称", name, false).auto_focus(true).flex_1()),
+        )
         .child(types)
-        .child(named(
-            "名称",
-            field("条目名称", name, false).auto_focus(true),
-        ))
         .child(details)
         .child(when(
             move || k.get() == Kind::Login,
@@ -116,7 +132,7 @@ pub fn editor(st: Store, id: Option<u64>) -> impl IntoElement {
             },
         ))
         .child(custom_fields(st, fields))
-        .child(named("标签", field("例如：工作, 个人", tags, false)))
+        .child(field_row("标签", field("例如：工作, 个人", tags, false)))
         .child(named(
             "备注",
             field("写下需要保管的内容", notes, false)
@@ -141,6 +157,11 @@ pub fn editor(st: Store, id: Option<u64>) -> impl IntoElement {
                 .flex_1()
                 .child(view().items_center().p_5().child(form)),
         )
+}
+fn field_row(title: &'static str, input: Input) -> View {
+    row()
+        .child(label(title, 13., MUTED).w(px(54.)))
+        .child(input.flex_1())
 }
 fn custom_fields(st: Store, fields: Signal<Vec<(usize, CustomField)>>) -> View {
     let seq = signal(fields.with_untracked(Vec::len));

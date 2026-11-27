@@ -5,29 +5,36 @@ use crate::{
 };
 use nsh_core::prelude::*;
 use std::{cell::RefCell, rc::Rc};
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Filter {
     All,
     Star,
     Type(Kind),
     Risk,
     Trash,
+    Tag(String),
 }
 impl Filter {
-    pub fn label(self) -> &'static str {
+    pub fn label(&self) -> &str {
         match self {
             Self::All => "全部条目",
             Self::Star => "收藏夹",
             Self::Type(k) => k.label(),
             Self::Risk => "密码检查",
             Self::Trash => "回收站",
+            Self::Tag(name) => name,
         }
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Inspector {
+    Detail,
+    Edit(Option<u64>),
+    NewTag,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Browse,
-    Edit(Option<u64>),
     Settings,
     Rekey,
 }
@@ -114,6 +121,11 @@ impl Store {
         let q = self.query.get();
         self.rev.get();
         self.read(|s| {
+            let tag = if let Filter::Tag(n) = &f {
+                Some(n.to_lowercase())
+            } else {
+                None
+            };
             let risk_ids = (f == Filter::Risk).then(|| s.data.risk_ids());
             let mut v: Vec<&Entry> = s
                 .data
@@ -125,6 +137,8 @@ impl Store {
                     } else {
                         !e.trashed
                             && match f {
+                                Filter::Tag(_) => crate::model::tag_names(&e.tags)
+                                    .any(|t| tag.as_deref() == Some(t.to_lowercase().as_str())),
                                 Filter::Star => e.favorite,
                                 Filter::Type(k) => e.kind == k,
                                 Filter::Risk => {

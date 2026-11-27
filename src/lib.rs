@@ -37,7 +37,6 @@ pub fn App() -> impl IntoElement {
             .flex_1()
             .child(dynamic(move || match st.page.get() {
                 Page::Browse => browser::browse(st).into_element(),
-                Page::Edit(id) => editor::editor(st, id).into_element(),
                 Page::Settings => settings::settings(st).into_element(),
                 Page::Rekey => settings::rekey(st).into_element(),
             }))

@@ -1,10 +1,12 @@
-# macOS 验证记录 · 0.1.0
+# macOS 验证记录 · 0.1.1
+
+本次更新在同一台 Mac 重新跑通 14 项 Rust 测试、4 条原生 GUI 流程及亮暗两组截图。新增回归覆盖：保持前两栏、取消后保留搜索、输入框聚焦时按 Esc 放弃草稿、设置页 Esc 返回、按标签筛选、创建空标签和新条目继承标签。[三栏新建界面](light-new-entry.png)。
 
 环境：Apple Silicon（arm64）、macOS 26.6、Xcode、Rust 1.100.0、NSH 0.5.1（上游 `224d9a7`）。产物目标是 macOS 14+；没有把未测过的 Intel、旧系统或其他平台列为已验证。
 
 | 检查 | 结果与范围 |
 |---|---|
-| Rust 测试 | `cargo test --locked --release`，13 项通过。覆盖加密往返、文件权限、错误密码、篡改/截断、并发打开、外部修改冲突、备份/恢复/轮换密钥、独立库、路径校验、Enpass 样本迁移和去重、生成器、搜索与风险检查、RFC 6238 测试向量及网址协议白名单。 |
+| Rust 测试 | `cargo test --locked --release`，14 项通过。覆盖加密往返、文件权限、错误密码、篡改/截断、并发打开、外部修改冲突、备份/恢复/轮换密钥、独立库、路径校验、Enpass 样本迁移和去重、生成器、搜索与风险检查、RFC 6238 测试向量及网址协议白名单。 |
 | macOS 原生界面 | `qa/run-macos.sh`，在 NSH 的 AppKit 测试宿主中使用后台测试窗口。真实临时库：创建 → 保存密码和自定义字段 → 锁定 → 新宿主拒绝错误密码 → 再次解锁、读回字段 → 创建独立库验证隔离。内存演示：搜索空结果 → 生成密码 → 保存/收藏 → 回收站/恢复 → 退出。没有使用用户的真实账号、密码或剪贴板。 |
 | 剪贴板与锁定策略 | `qa/privacy-test.m` 与发行版共享原生实现，用独立的临时 pasteboard 实测受控复制、保密类型、其他内容不误清、锁定时清除和真实 30 秒到期。闲置阈值和锁定标志测试通过。没有主动锁定整台 Mac、强制系统睡眠或更改系统安全设置来做测试。 |
 | 样式 | 使用同一 AppKit 测试宿主生成并查看欢迎页和三栏保管库的亮/暗截图，见本目录。检查了选中态、暗色图标对比度、字段掩码、布局和焦点样式。截图只含虚构演示数据。没有做完整 VoiceOver 审查。 |
@@ -21,7 +23,7 @@ clang -fobjc-arc -fblocks -framework AppKit qa/privacy-test.m -o /tmp/upass-priv
 /tmp/upass-privacy-test
 scripts/package-macos.sh
 codesign --verify --strict --verbose=2 dist/Upass.app
-(cd dist && shasum -a 256 -c Upass-0.1.0-macOS-arm64.zip.sha256)
+(cd dist && shasum -a 256 -c Upass-0.1.1-macOS-arm64.zip.sha256)
 ```
 
 `qa/run-macos.sh` 使用 `mktemp` 建立测试库。GUI 写盘前会等待界面确认「隔离测试目录」。临时根目录选项仅在调试构建编译，发行二进制忽略它。

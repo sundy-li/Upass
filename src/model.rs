@@ -111,8 +111,61 @@ impl Entry {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Records {
     pub entries: Vec<Entry>,
+    /// Explicitly created labels stay selectable even with no matching entries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+}
+pub fn tag_names(text: &str) -> impl Iterator<Item = &str> {
+    text.split([',', '，'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+pub fn join_tags(text: &str) -> String {
+    let mut seen = std::collections::HashSet::new();
+    tag_names(text)
+        .filter(|t| seen.insert(t.to_lowercase()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 impl Records {
+    pub fn tag_counts(&self) -> Vec<(String, usize)> {
+        let mut counts = std::collections::BTreeMap::new();
+        for name in &self.labels {
+            counts.insert(name.to_lowercase(), (name.clone(), 0));
+        }
+        for e in self.entries.iter().filter(|e| !e.trashed) {
+            let mut seen = std::collections::HashSet::new();
+            for t in tag_names(&e.tags) {
+                let key = t.to_lowercase();
+                if seen.insert(key.clone()) {
+                    counts.entry(key).or_insert_with(|| (t.to_owned(), 0)).1 += 1;
+                }
+            }
+        }
+        counts.into_values().collect()
+    }
+    pub fn create_tag(&mut self, raw: &str) -> Result<()> {
+        let name = raw.trim();
+        if name.is_empty()
+            || name.chars().count() > 64
+            || name.contains([',', '，'])
+            || name.chars().any(char::is_control)
+        {
+            return Err("请输入一个 1–64 字符、不含逗号的标签名。");
+        }
+        if self
+            .tag_counts()
+            .iter()
+            .any(|(t, _)| t.to_lowercase() == name.to_lowercase())
+        {
+            return Err("这个标签已经存在。");
+        }
+        if self.labels.len() >= 1024 {
+            return Err("已达到 1024 个独立标签的上限。");
+        }
+        self.labels.push(name.to_owned());
+        Ok(())
+    }
     pub fn get(&self, id: u64) -> Option<&Entry> {
         self.entries.iter().find(|e| e.id == id)
     }

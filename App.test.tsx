@@ -1,6 +1,47 @@
 import { expect, open, test } from "nsh/test";
 
 // Only the ephemeral demo is touched, even on a machine with a real vault.
+test("create and edit keep both columns and preserve search on cancel/save", async () => {
+  const app = await open(".", { width: 890, height: 740 });
+  await app.press("体验演示库");
+  await app.press("收藏夹");
+  await app.type("搜索名称、账号、标签", "Arc");
+  await app.press("新建条目");
+  await app.type("条目名称", "Temporary draft");
+  expect(app.texts()).toContain("回收站");
+  expect(app.texts()).toContain("Arc 工作空间");
+  expect(app.value("搜索名称、账号、标签")).toBe("Arc");
+  await app.keyboard.press("escape");
+  await app.waitFor("复制验证码");
+  await app.press("编辑");
+  expect(app.value("条目名称")).toBe("Arc 工作空间");
+  await app.press("保存条目");
+  await app.waitFor("条目已保存。");
+  expect(app.value("搜索名称、账号、标签")).toBe("Arc");
+});
+
+test("tag filters, empty labels, inherited tags and Escape return", async () => {
+  const app = await open(".", {width: 1040, height: 700});
+  await app.press("体验演示库");
+  await app.press("label:标签：工作");
+  await app.waitFor("工作室 Wi-Fi");
+  expect(app.texts()).toContain("Arc 工作空间");
+  expect(app.texts()).not.toContain("Git 仓库");
+  await app.press("新建标签");
+  await app.type("输入标签名称", "Personal QA");
+  await app.press("创建标签");
+  await app.waitFor("此标签还没有条目");
+  await app.press("新建条目");
+  expect(app.value("例如：工作, 个人")).toBe("Personal QA");
+  await app.type("条目名称", "Tagged example");
+  await app.press("保存条目");
+  await app.waitFor("条目已保存。");
+  expect(app.texts()).not.toContain("Arc 工作空间");
+  await app.press("保管库设置");
+  await app.keyboard.press("escape");
+  await app.waitFor("Tagged example");
+});
+
 test("demo search, create, trash, restore and lock", async () => {
   const app = await open(".", { width: 1040, height: 700 });
   await app.press("体验演示库");
