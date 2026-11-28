@@ -1,4 +1,4 @@
-//! Local SSH helpers. No subprocess, socket, terminal automation, or private key handling.
+//! SSH destinations, public keys and the opt-in password-login entry point.
 use crate::{
     model::{Attachment, Entry, Kind, Result},
     state::Store,
@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 const BAD_HOST: &str = "请填写有效的 SSH 主机地址（主机名、IP 或 主机:端口）和用户名。";
 const BAD_KEY: &str = "仅支持单行 OpenSSH Ed25519 公钥，不接受私钥、证书或 authorized_keys 选项。";
 const LIMIT: usize = 4096;
-fn command(host: &str, user: &str) -> Result<String> {
+pub(super) fn command(host: &str, user: &str) -> Result<String> {
     let host = host.trim();
     let user = user.trim();
     if user.len() > 64
@@ -162,11 +162,64 @@ pub fn tools(st: Store, e: &Entry) -> View {
         }
         Err(_) => area = area.child(label(BAD_HOST, 13., MUTED)),
     };
-    area = area.child(label(
-        "在终端执行命令，核对主机指纹后再粘贴密码。Upass 不会自动发送凭据。",
-        13.,
-        MUTED,
-    ));
+    if let Some(target) = crate::ssh_login::Target::entry(e) {
+        area = area
+            .child(label(
+                "在 zsh/bash 接入并授权后，可直接 ssh 别名。账号、主机和端口匹配且主机密钥已核验时，自动提供一次密码。",
+                13.,
+                MUTED,
+            ))
+            .child(label(target.example(), 13., INK))
+            .child(
+                row()
+                    .flex_wrap()
+                    .child(action("复制终端接入命令", false, move || {
+                        if let Some(c) = crate::ssh_login::setup_command() {
+                            st.copy(&c);
+                        }
+                    }))
+                    .child(dynamic(move || {
+                        let active = st
+                            .ssh_grant
+                            .with(|g| g.as_ref().is_some_and(|g| g.id == id));
+                        action(
+                            if active {
+                                "撤销 SSH 授权"
+                            } else {
+                                "授权一次 SSH 密码登录"
+                            },
+                            !active,
+                            move || {
+                                st.ssh_grant.set(None);
+                                if active {
+                                    return;
+                                }
+                                if crate::privacy::expired() {
+                                    st.lock();
+                                    return;
+                                }
+                                if let Some(e) = st.entry(id) {
+                                    match crate::ssh_login::Grant::arm(st, &e) {
+                                        Ok(g) => {
+                                            st.ssh_grant.set(Some(std::rc::Rc::new(g)));
+                                            st.say("SSH 已授权一次，请在两分钟内登录。");
+                                        }
+                                        Err(_) => st.say(
+                                            "无法授权。请检查条目是否唯一、本机连接目录是否可用。",
+                                        ),
+                                    }
+                                }
+                            },
+                        )
+                    })),
+            );
+    } else {
+        area = area.child(label(
+            "自动登录需要明确的用户名、有效主机和单行密码。",
+            13.,
+            MUTED,
+        ));
+    }
     for a in &e.attachments {
         if let Some(k) = key_attachment(a) {
             area = area

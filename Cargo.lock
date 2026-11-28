@@ -1473,7 +1473,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-app-upass"
-version = "0.3.4"
+version = "0.3.6"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1482,6 +1482,7 @@ dependencies = [
  "data-encoding",
  "fs2",
  "hmac",
+ "libc",
  "nsh-base",
  "nsh-core",
  "nsh-platform-macos",

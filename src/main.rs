@@ -1,5 +1,8 @@
 use nsh_platform_macos as platform;
 fn main() -> impl std::process::Termination {
+    if let Some(code) = nsh_app_upass::ssh_cli() {
+        return code;
+    }
     platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<nsh_app_upass::App>()),
         platform::AppOptions {

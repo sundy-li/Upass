@@ -50,6 +50,7 @@ pub struct Store {
     pub vault_name: Signal<String>,
     pub session: Signal<Option<Rc<RefCell<Session>>>>,
     pub bridge: Signal<Option<Rc<crate::extension::Bridge>>>,
+    pub ssh_grant: Signal<Option<Rc<crate::ssh_login::Grant>>>,
     pub filter: Signal<Filter>,
     pub query: Signal<String>,
     pub selected: Signal<Option<u64>>,
@@ -76,6 +77,7 @@ impl Store {
             vault_name: signal(crate::library::PERSONAL.to_owned()),
             session: signal_with(None, SignalEquals::Never),
             bridge: signal_with(None, SignalEquals::Never),
+            ssh_grant: signal_with(None, SignalEquals::Never),
             filter: signal(Filter::All),
             query: signal(String::new()),
             selected: signal(None),
@@ -107,6 +109,7 @@ impl Store {
         }
     }
     pub fn begin(self, s: Session) {
+        self.ssh_grant.set(None);
         self.bridge.set(None);
         let backup_error = s.rotate_backups().err();
         self.filter.set(Filter::All);
@@ -119,6 +122,7 @@ impl Store {
         self.session.set(Some(Rc::new(RefCell::new(s))));
     }
     pub fn lock(self) {
+        self.ssh_grant.set(None);
         self.bridge.set(None);
         self.recording_hotkey.set(false);
         self.quick.set(false);

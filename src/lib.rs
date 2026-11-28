@@ -22,6 +22,8 @@ mod quick;
 mod recorder;
 mod settings;
 mod ssh;
+mod ssh_login;
+pub use ssh_login::cli as ssh_cli;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -63,6 +65,15 @@ pub fn App() -> impl IntoElement {
     set_interval(Duration::from_secs(60), move || {
         if let Some(Err(m)) = st.read(|s| Some(s.rotate_backups())) {
             st.say(m);
+        }
+    });
+    set_interval(Duration::from_millis(50), move || {
+        if let Some(g) = st.ssh_grant.get_untracked() {
+            if privacy::expired() {
+                st.lock();
+            } else if g.poll(st) {
+                st.ssh_grant.set(None);
+            }
         }
     });
     let quick = quick::setup(st);
