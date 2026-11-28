@@ -349,8 +349,11 @@ fn valid_pins(path: &str) -> bool {
             .chars()
             .any(|c| c.is_control() || matches!(c, '"' | '\\' | '%' | '$' | '\''))
 }
-fn protected(t: &Target, pins: &str) -> Command {
+fn protected(t: &Target, pins: &str, compression: bool) -> Command {
     let mut c = Command::new(SSH);
+    if compression {
+        c.args(["-o", "Compression=yes"]);
+    }
     c.args([
         "-F",
         "/dev/null",
@@ -410,21 +413,27 @@ pub(crate) fn cli_with_config(config: Option<&Path>) -> Option<ExitCode> {
         .map(|s| s.to_str().map(str::to_owned))
         .collect::<Option<Vec<_>>>();
     let target = strings.as_deref().and_then(|args| {
-        Target::cli(args).or_else(|| {
-            let [alias] = args else { return None };
-            // Without an active broker, behave like vanilla ssh (no extra config evaluation).
-            root().ok()?.join("agent.sock").exists().then_some(())?;
-            alias::resolve(alias, config)
-        })
+        root().ok()?.join("agent.sock").exists().then_some(())?;
+        if let [dest] = args {
+            let host = dest
+                .rsplit('@')
+                .next()?
+                .trim_start_matches('[')
+                .trim_end_matches(']');
+            if host.parse::<std::net::IpAddr>().is_err() {
+                return alias::resolve(dest, config);
+            }
+        }
+        Target::cli(args).map(|t| (t, false))
     });
-    if let Some(t) = target
+    if let Some((t, compression)) = target
         && let Ok(n) = call(Request::Start(t.clone()))
         && let Ok((nonce, pins)) = serde_json::from_slice::<(String, String)>(&n)
         && nonce.len() == 64
         && valid_pins(&pins)
     {
         if let Ok(exe) = env::current_exe() {
-            let err = protected(&t, &pins)
+            let err = protected(&t, &pins, compression)
                 .env("LC_ALL", "C")
                 .env("SSH_ASKPASS", exe)
                 .env("SSH_ASKPASS_REQUIRE", "force")

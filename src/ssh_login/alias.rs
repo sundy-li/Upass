@@ -37,7 +37,14 @@ fn dump(alias: &str, config: Option<&Path>) -> Option<Config> {
     Some(fields)
 }
 
-pub(super) fn resolve(alias: &str, config: Option<&Path>) -> Option<Target> {
+pub(super) fn resolve(destination: &str, config: Option<&Path>) -> Option<(Target, bool)> {
+    let (explicit_user, alias) = match destination.split_once('@') {
+        Some((user, host)) => {
+            Target::new(user, "localhost", 22)?;
+            (true, host)
+        }
+        None => (false, destination),
+    };
     if alias.is_empty()
         || alias.len() > 253
         || alias.starts_with('-')
@@ -47,8 +54,8 @@ pub(super) fn resolve(alias: &str, config: Option<&Path>) -> Option<Target> {
     {
         return None;
     }
-    let mut effective = dump(alias, config)?;
-    let mut defaults = dump(alias, Some(Path::new("/dev/null")))?;
+    let mut effective = dump(destination, config)?;
+    let mut defaults = dump(destination, Some(Path::new("/dev/null")))?;
     fn take(cfg: &mut Config, name: &str) -> Option<String> {
         let values = cfg.remove(name)?;
         if values.len() != 1 {
@@ -60,12 +67,18 @@ pub(super) fn resolve(alias: &str, config: Option<&Path>) -> Option<Target> {
     let host = take(&mut effective, "hostname")?;
     let port = take(&mut effective, "port")?.parse().ok()?;
     // Don't treat every bare hostname as an alias. Require a real HostName mapping.
-    if host.eq_ignore_ascii_case(alias) {
+    if !explicit_user && host.eq_ignore_ascii_case(alias) {
         return None;
     }
     for name in ["user", "hostname", "port"] {
         defaults.remove(name);
     }
+    let compression = match take(&mut effective, "compression")?.as_str() {
+        "yes" => true,
+        "no" => false,
+        _ => return None,
+    };
+    defaults.remove("compression");
     // Keys/agent settings aren't involved in a password-only grant. SendEnv
     // is deliberately not forwarded. For any other non-default behavior
     // (e.g. jumping, host-key alias, remote command, forwarding, BatchMode),
@@ -97,7 +110,7 @@ pub(super) fn resolve(alias: &str, config: Option<&Path>) -> Option<Target> {
         eprintln!("Upass：此别名使用非默认 SSH 设置（{name}），已交还系统 ssh，不提供密码。");
         return None;
     }
-    Target::new(&user, &host, port)
+    Some((Target::new(&user, &host, port)?, compression))
 }
 
 #[cfg(test)]
@@ -110,6 +123,7 @@ mod tests {
         for extra in [
             "",
             "IdentityFile ~/.ssh/fixture",
+            "Compression yes",
             "StrictHostKeyChecking yes",
             "ProxyJump qa@jump.test",
             "HostKeyAlias different",
@@ -119,18 +133,29 @@ mod tests {
         ] {
             std::fs::write(&path,format!("Host arch1\n HostName 127.0.0.1\n User qa\n Port 2222\n {extra}\nHost *\n User ignored\n")).unwrap();
             let expect = extra.is_empty()
+                || extra == "Compression yes"
                 || extra.starts_with("IdentityFile")
                 || extra.starts_with("StrictHostKeyChecking");
             assert_eq!(
                 resolve("arch1", Some(&path)),
                 if expect {
-                    Target::new("qa", "127.0.0.1", 2222)
+                    Target::new("qa", "127.0.0.1", 2222).map(|t| (t, extra == "Compression yes"))
                 } else {
                     None
                 },
                 "{extra}"
             );
         }
+        assert!(resolve("qa@arch1", Some(&path)).is_none()); // forwarding stays excluded
+        std::fs::write(
+            &path,
+            "Host arch1\n HostName 127.0.0.1\n User other\n Compression yes\n",
+        )
+        .unwrap();
+        assert_eq!(
+            resolve("qa@arch1", Some(&path)),
+            Some((Target::new("qa", "127.0.0.1", 22).unwrap(), true))
+        );
         assert!(resolve("other", Some(&path)).is_none());
         assert!(resolve("-V", Some(&path)).is_none());
     }
