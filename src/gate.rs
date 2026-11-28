@@ -107,7 +107,11 @@ pub fn gate(st: Store) -> impl IntoElement {
         let pass = signal(String::new());
         let confirm = signal(String::new());
         let err = signal(String::new());
-        let dir = dir.clone();
+        let bio_dir = dir
+            .as_ref()
+            .ok()
+            .filter(|d| exists && !is_restore && vault::enrolled(d) && crate::biometry::available())
+            .cloned();
         let submit = move || {
             let action = || {
                 let d = dir.as_ref().map_err(|e| *e)?;
@@ -160,7 +164,7 @@ pub fn gate(st: Store) -> impl IntoElement {
                 } else if is_restore {
                     "输入创建备份时的主密码。验证成功后才会写入本机。"
                 } else {
-                    "输入主密码，解锁这台 Mac 上的私人保管库。"
+                    "输入主密码，解锁这台设备上的私人保管库。"
                 },
                 14.,
                 MUTED,
@@ -243,6 +247,38 @@ pub fn gate(st: Store) -> impl IntoElement {
                         view().into_element()
                     }),
             );
+        if let Some(path) = bio_dir {
+            let busy = signal(false);
+            f = f.child(action("使用生物验证解锁", false, move || {
+                if busy.get_untracked() {
+                    return;
+                }
+                busy.set(true);
+                err.set(String::new());
+                let path = path.clone();
+                let epoch = st.epoch.get_untracked();
+                #[cfg(target_os = "macos")]
+                let generation = crate::privacy::lock_generation();
+                spawn(async move {
+                    let result = blocking(move || Session::unlock_biometric(&path)).await;
+                    // A background transition, another unlock or a disposed gate invalidates the prompt.
+                    if !busy.try_set(false)
+                        || epoch != st.epoch.get_untracked()
+                        || lifecycle() == nsh_core::platform::Lifecycle::Background
+                    {
+                        return;
+                    }
+                    #[cfg(target_os = "macos")]
+                    if generation != crate::privacy::lock_generation() {
+                        return;
+                    }
+                    match result {
+                        Ok(Ok(s)) => st.begin(s),
+                        _ => err.set(crate::biometry::FAILED.into()),
+                    }
+                });
+            }));
+        }
         f.child(
             row()
                 .child(
@@ -264,7 +300,13 @@ pub fn gate(st: Store) -> impl IntoElement {
         )
         .child(label("Argon2id   /   AES-256-GCM", 11., MUTED).letter_spacing(px(0.8)))
     });
-    view().flex_1().flex_row().bg(PAPER).child(cover).child(
+    let layout = view().flex_1().flex_row().bg(PAPER);
+    let layout = if cfg!(any(target_os = "ios", target_os = "android")) {
+        layout
+    } else {
+        layout.child(cover)
+    };
+    layout.child(
         scroll().flex_1().child(
             view()
                 .min_h(px(548.))

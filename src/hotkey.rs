@@ -13,6 +13,7 @@ impl Hotkey {
         alt: true,
         ..Shortcut::key(Key::Space)
     });
+    #[cfg(any(test, target_os = "macos"))]
     pub const SHIFT_CMD_SPACE: Self = Self::Keys(Shortcut {
         shift: true,
         meta: true,
@@ -92,6 +93,10 @@ mod tests {
     use super::*;
     #[test]
     fn accepted_chords_round_trip_and_invalid_text_never_registers() {
+        assert_eq!(
+            Hotkey::parse("Shift+Command+Space"),
+            Some(Hotkey::SHIFT_CMD_SPACE)
+        );
         for raw in ["Shift+Command+Space", "ctrl+option+K", "cmd+shift+9"] {
             let h = Hotkey::parse(raw).unwrap();
             assert_eq!(Hotkey::parse(&h.binding().unwrap()), Some(h));

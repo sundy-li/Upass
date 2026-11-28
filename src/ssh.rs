@@ -162,6 +162,7 @@ pub fn tools(st: Store, e: &Entry) -> View {
         }
         Err(_) => area = area.child(label(BAD_HOST, 13., MUTED)),
     };
+    #[cfg(target_os = "macos")]
     if let Some(target) = crate::ssh_login::Target::entry(e) {
         area = area
             .child(label(

@@ -1,0 +1,109 @@
+name: Test and package Upass
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upass-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  NSH_VERSION: v0.5.1
+  # Upstream installer at the commit for v0.5.1; it checks the archive's SHA-256.
+  NSH_INSTALL_BASE: https://raw.githubusercontent.com/longbridge/nsh/224d9a795c7ac9d10d75750de9351adac5549675/website/public
+
+jobs:
+  verify:
+    name: ${{ matrix.target }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: macos, os: macos-15, artifact: 'dist/Upass-*-macOS-*.zip*' }
+          - { target: windows, os: windows-2022, artifact: dist/windows/Upass.zip }
+          - { target: ios, os: macos-15, artifact: dist/ios/Upass-ios-unsigned.zip }
+          - { target: android, os: ubuntu-24.04, artifact: 'dist/android/*-arm64-v8a-debug.apk' }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select repository Rust toolchain
+        run: |
+          rustup show active-toolchain
+          rustup component add rustfmt clippy
+      - name: Install pinned NSH (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL --retry 3 "$NSH_INSTALL_BASE/install.sh" -o "$RUNNER_TEMP/install-nsh.sh"
+          NSH_INSTALL_DIR="$RUNNER_TEMP/nsh" sh "$RUNNER_TEMP/install-nsh.sh"
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - name: Install pinned NSH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:NSH_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'nsh'
+          $installer = Join-Path $env:RUNNER_TEMP 'install-nsh.ps1'
+          Invoke-WebRequest "$env:NSH_INSTALL_BASE/install.ps1" -OutFile $installer
+          & $installer
+          Join-Path $env:NSH_INSTALL_DIR 'bin' | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          'RUST_MIN_STACK=268435456' | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - run: nsh --version
+      - name: Formatting, lint and desktop unit tests
+        if: matrix.target == 'macos' || matrix.target == 'windows'
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --release --all-targets -- -D warnings
+          cargo test --locked --release
+      - name: AppKit privacy, shortcuts and vault UI tests
+        if: matrix.target == 'macos'
+        run: |
+          for probe in privacy recorder; do
+            xcrun clang -fobjc-arc -fblocks -framework AppKit "qa/$probe-test.m" -o "$RUNNER_TEMP/$probe-test"
+            "$RUNNER_TEMP/$probe-test"
+          done
+          qa/run-macos.sh
+      - name: Package macOS
+        if: matrix.target == 'macos'
+        run: scripts/package-macos.sh
+      - name: Package Windows
+        if: matrix.target == 'windows'
+        run: nsh package --target windows --out dist/windows
+      - name: Package unsigned iOS device build
+        if: matrix.target == 'ios'
+        run: |
+          rustup target add aarch64-apple-ios
+          nsh package --target ios --out dist/ios
+          ditto -c -k --keepParent dist/ios/Upass.app dist/ios/Upass-ios-unsigned.zip
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'android'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Package Android debug APK with biometric host
+        if: matrix.target == 'android'
+        run: |
+          rustup target add aarch64-linux-android
+          ndk=27.3.13750724
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' "ndk;$ndk"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk"
+          python3 scripts/package-android.py --debug
+      - name: Verify packaged contents
+        run: python qa/check-package.py ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upass-${{ matrix.target }}-preview
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14

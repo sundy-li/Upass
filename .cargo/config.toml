@@ -1,0 +1,5 @@
+# NSH's generated Rust runners are compiled by Cargo from .nsh/rust.
+# Link against the same OS versions declared by the application.
+[env]
+IPHONEOS_DEPLOYMENT_TARGET = "16.0"
+MACOSX_DEPLOYMENT_TARGET = "14.0"

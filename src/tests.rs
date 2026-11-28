@@ -1,5 +1,7 @@
 use crate::{model::*, vault::*};
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use tempfile::tempdir;
 #[test]
 fn tag_catalog_is_backward_compatible_and_counts_only_live_distinct_entries() {
@@ -87,6 +89,7 @@ fn create_save_reopen_encrypts_every_field() {
     ] {
         assert!(!bytes.windows(value.len()).any(|w| w == value.as_bytes()));
     }
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(p.join("personal.upass"))
             .unwrap()

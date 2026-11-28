@@ -5,6 +5,22 @@ pub fn tr(s: &str) -> &str {
         return s;
     }
     match s {
+        "输入主密码，解锁这台设备上的私人保管库。" => {
+            "Enter your master password to unlock the vault on this device."
+        }
+        "使用生物验证解锁" => "Unlock with biometrics",
+        "启用本库生物验证" => "Enable biometrics for this vault",
+        "停用生物验证" => "Disable biometrics",
+        "设备未配置可用的生物验证。" => "Biometrics are not available on this device.",
+        "生物验证未完成或已失效，请使用主密码。" => {
+            "Biometric unlock did not complete. Use your master password."
+        }
+        "切入后台或解锁满 5 分钟时自动锁定。" => {
+            "Locks in the background or after five minutes unlocked."
+        }
+        "此平台暂未启用安全剪贴板。" => {
+            "Secure clipboard is not yet available on this platform."
+        }
         "Chrome 扩展" => "Chrome extension",
         "仅本次解锁有效。只把配对码粘贴到 Upass 扩展，不要粘贴到网页。" => {
             "For this unlocked session only. Paste the pairing code into the Upass extension, never into a website."
@@ -224,6 +240,11 @@ pub fn tr(s: &str) -> &str {
         "LIBRARY   /   本机目录" => "LIBRARY   /   LOCAL MAC",
         "演示库" => "Demo vault",
         "分类" => "Categories",
+        "条目" => "Items",
+        "详情" => "Details",
+        "这些设置应用于这台设备上的所有保管库。" => {
+            "These settings apply to all vaults on this device."
+        }
         "创建副本" => "Duplicate",
         "副本" => "Copy",
         "全部" => "All",

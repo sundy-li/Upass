@@ -50,6 +50,7 @@ pub struct Store {
     pub vault_name: Signal<String>,
     pub session: Signal<Option<Rc<RefCell<Session>>>>,
     pub bridge: Signal<Option<Rc<crate::extension::Bridge>>>,
+    #[cfg(target_os = "macos")]
     pub ssh_grant: Signal<Option<Rc<crate::ssh_login::Grant>>>,
     pub filter: Signal<Filter>,
     pub query: Signal<String>,
@@ -77,6 +78,7 @@ impl Store {
             vault_name: signal(crate::library::PERSONAL.to_owned()),
             session: signal_with(None, SignalEquals::Never),
             bridge: signal_with(None, SignalEquals::Never),
+            #[cfg(target_os = "macos")]
             ssh_grant: signal_with(None, SignalEquals::Never),
             filter: signal(Filter::All),
             query: signal(String::new()),
@@ -109,6 +111,7 @@ impl Store {
         }
     }
     pub fn begin(self, s: Session) {
+        #[cfg(target_os = "macos")]
         self.ssh_grant.set(None);
         self.bridge.set(None);
         let backup_error = s.rotate_backups().err();
@@ -122,6 +125,7 @@ impl Store {
         self.session.set(Some(Rc::new(RefCell::new(s))));
     }
     pub fn lock(self) {
+        #[cfg(target_os = "macos")]
         self.ssh_grant.set(None);
         self.bridge.set(None);
         self.recording_hotkey.set(false);

@@ -10,9 +10,8 @@ use fs2::FileExt;
 use rand::{RngCore, rngs::OsRng};
 use std::{
     collections::HashSet,
-    fs::{DirBuilder, File, OpenOptions},
+    fs::File,
     io::{Read, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
@@ -21,6 +20,8 @@ use zeroize::Zeroizing;
 const LEGACY: &[u8; 8] = b"UPASS\x01\r\n";
 const MAGIC: &[u8; 8] = b"UPASS\x02\r\n";
 const SHARE: &[u8; 8] = b"UPSHR\x01\r\n";
+mod biometric;
+pub use biometric::enrolled;
 mod exchange;
 mod rotation;
 const MAX: u64 = 16 * 1024 * 1024;
@@ -143,24 +144,39 @@ pub fn home() -> Result<PathBuf> {
             Err(IO)
         };
     }
-    let dir = std::env::var_os("HOME").ok_or(IO)?;
-    Ok(PathBuf::from(dir).join("Library/Application Support/Upass"))
+    #[cfg(target_os = "macos")]
+    {
+        Ok(PathBuf::from(std::env::var_os("HOME").ok_or(IO)?)
+            .join("Library/Application Support/Upass"))
+    }
+    #[cfg(windows)]
+    {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join("Upass"))
+            .ok_or(IO)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        nsh_core::prelude::data_dir()
+            .filter(|p| p.is_absolute())
+            .ok_or(IO)
+    }
 }
 pub fn exists(dir: &Path) -> bool {
     dir.join("personal.upass").symlink_metadata().is_ok()
 }
 fn guard(dir: &Path) -> Result<File> {
-    DirBuilder::new()
+    crate::private_fs::dir()
         .recursive(true)
-        .mode(0o700)
         .create(dir)
         .map_err(|_| IO)?;
-    let f = OpenOptions::new()
+    let f = crate::private_fs::file()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .mode(0o600)
         .open(dir.join("vault.lock"))
         .map_err(|_| IO)?;
     FileExt::try_lock_exclusive(&f)
@@ -261,9 +277,11 @@ impl Session {
         Ok(())
     }
     pub fn rekey(&mut self, old: &str, new: &str, confirm: &str) -> Result<()> {
-        let d = self.disk.as_mut().ok_or("演示库没有主密码。")?;
+        let d = self.disk.as_ref().ok_or("演示库没有主密码。")?;
         check_new(new, confirm)?;
         let _verified = open(&d.last, old)?;
+        self.disable_biometry()?;
+        let d = self.disk.as_mut().unwrap();
         let salt = random();
         let key = derive(new, &salt)?;
         let bytes = seal(&self.data, &key, &salt)?;
