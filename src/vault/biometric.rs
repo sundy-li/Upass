@@ -2,7 +2,7 @@ use super::*;
 use crate::biometry::{self, FAILED};
 use sha2::{Digest, Sha256};
 const WRAPPER: &str = "biometric-v1.local";
-fn id(dir: &Path, salt: &[u8; 16]) -> String {
+pub(super) fn id(dir: &Path, salt: &[u8; 16]) -> String {
     let mut hash = Sha256::new();
     hash.update(dir.as_os_str().as_encoded_bytes());
     hash.update(salt);

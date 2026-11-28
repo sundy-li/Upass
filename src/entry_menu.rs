@@ -58,6 +58,8 @@ fn run(st: Store, mode: Signal<Inspector>, id: u64, cmd: Command) {
                     new_id = Entry::blank(item.kind).id;
                 }
                 item.id = new_id;
+                // Signing keys belong to the original entry, never duplicate them.
+                item.agent_key = None;
                 let base = format!("{} ({})", item.title, tr("副本"));
                 let titles: std::collections::HashSet<_> =
                     r.entries.iter().map(|e| e.title.as_str()).collect();

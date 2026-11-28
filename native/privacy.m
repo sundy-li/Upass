@@ -17,6 +17,11 @@ static NSPasteboard *board(void) {
 }
 // Only remember the app that invoked Quick Access. No keystrokes, clipboard reads or Accessibility permissions.
 static NSRunningApplication *previousApp;
+void up_agent_focus(void) {
+  dispatch_async(dispatch_get_main_queue(), ^{ [NSApp activateIgnoringOtherApps:YES];
+    for (NSWindow *w in NSApp.windows) if (w.canBecomeMainWindow && w.level == NSNormalWindowLevel) { [w deminiaturize:nil]; [w makeKeyAndOrderFront:nil]; break; }
+  });
+}
 void up_quick_activate(void) {
   void (^work)(void) = ^{ NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
     previousApp = app.processIdentifier != NSProcessInfo.processInfo.processIdentifier ? app : nil;

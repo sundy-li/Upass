@@ -1,5 +1,6 @@
 //! Explicit, one-login grants for the local system OpenSSH client. No terminal scraping.
 mod alias;
+pub mod approval;
 use crate::{
     model::{Entry, Kind},
     state::Store,
@@ -165,36 +166,7 @@ impl Grant {
         if matches(st, &t) != Some(e.id) {
             return Err(bad());
         }
-        let dir = root()?;
-        match fs::DirBuilder::new().mode(0o700).create(&dir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-        }
-        let m = dir.symlink_metadata()?;
-        if !m.is_dir()
-            || m.uid() != unsafe { libc::geteuid() }
-            || m.permissions().mode() & 0o077 != 0
-        {
-            return Err(bad());
-        }
-        let socket = dir.join("agent.sock");
-        // Serialize owners, reclaim only stale sockets in the verified private directory.
-        let guard = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(dir.join("agent.lock"))?;
-        fs2::FileExt::try_lock_exclusive(&guard)?;
-        if let Ok(m) = socket.symlink_metadata() {
-            if !m.file_type().is_socket() {
-                return Err(bad());
-            }
-            fs::remove_file(&socket)?;
-        }
-        let listener = UnixListener::bind(&socket)?;
+        let (listener, socket, guard) = bind_private("agent.sock", "agent.lock")?;
         let grant = Self {
             listener,
             socket,
@@ -205,9 +177,44 @@ impl Grant {
             pending: RefCell::new(None),
             rev: st.rev.get_untracked(),
         };
-        grant.listener.set_nonblocking(true)?;
         Ok(grant)
     }
+}
+pub(crate) fn bind_private(
+    name: &str,
+    lock: &str,
+) -> io::Result<(UnixListener, PathBuf, fs::File)> {
+    let dir = root()?;
+    match fs::DirBuilder::new().mode(0o700).create(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    let m = dir.symlink_metadata()?;
+    if !m.is_dir() || m.uid() != unsafe { libc::geteuid() } || m.permissions().mode() & 0o077 != 0 {
+        return Err(bad());
+    }
+    let socket = dir.join(name);
+    // Serialize owners, reclaim only stale sockets in the verified private directory.
+    let guard = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(dir.join(lock))?;
+    fs2::FileExt::try_lock_exclusive(&guard)?;
+    if let Ok(m) = socket.symlink_metadata() {
+        if !m.file_type().is_socket() {
+            return Err(bad());
+        }
+        fs::remove_file(&socket)?;
+    }
+    let listener = UnixListener::bind(&socket)?;
+    listener.set_nonblocking(true)?;
+    Ok((listener, socket, guard))
+}
+impl Grant {
     // True retires this grant. No secret is retained by the broker between calls.
     pub fn poll(&self, st: Store) -> bool {
         if Instant::now() >= self.until || st.rev.get_untracked() != self.rev {
@@ -221,6 +228,19 @@ impl Grant {
             let _ = s.write_all(b"NO\n");
         }
         matches!(result, Ok(true))
+    }
+    fn issue(&self, pid: i32, s: &mut UnixStream) -> io::Result<()> {
+        let mut bytes = [0; 32];
+        OsRng.fill_bytes(&mut bytes);
+        let nonce = data_encoding::HEXLOWER.encode(&bytes);
+        let pins = root()?.parent().ok_or_else(bad)?.join(".ssh/known_hosts");
+        let hello = serde_json::to_string(&(
+            &nonce,
+            pins.to_str().filter(|p| valid_pins(p)).ok_or_else(bad)?,
+        ))?;
+        writeln!(s, "OK {hello}")?;
+        *self.pending.borrow_mut() = Some(Pending { pid, nonce });
+        Ok(())
     }
     fn serve(&self, st: Store, s: &mut UnixStream) -> io::Result<bool> {
         timeout(s)?;
@@ -237,18 +257,7 @@ impl Grant {
                 {
                     return Err(bad());
                 }
-                let mut bytes = [0; 32];
-                OsRng.fill_bytes(&mut bytes);
-                let nonce = data_encoding::HEXLOWER.encode(&bytes);
-                *self.pending.borrow_mut() = Some(Pending {
-                    pid,
-                    nonce: nonce.clone(),
-                });
-                // Trust location comes from the unlocked GUI, never from the launching shell.
-                let pins = root()?.parent().ok_or_else(bad)?.join(".ssh/known_hosts");
-                let pins = pins.to_str().filter(|p| valid_pins(p)).ok_or_else(bad)?;
-                let hello = serde_json::to_string(&(nonce, pins))?;
-                writeln!(s, "OK {hello}")?;
+                self.issue(pid, s)?;
                 Ok(false)
             }
             Request::Password { nonce, prompt } => {
@@ -291,7 +300,7 @@ fn matches(st: Store, t: &Target) -> Option<u64> {
         it.next().is_none().then_some(id)
     })
 }
-fn peer(s: &UnixStream) -> io::Result<i32> {
+pub(crate) fn peer(s: &UnixStream) -> io::Result<i32> {
     unsafe {
         let (mut uid, mut gid) = (0, 0);
         if libc::getpeereid(s.as_raw_fd(), &mut uid, &mut gid) != 0 || uid != libc::geteuid() {
@@ -313,7 +322,7 @@ fn peer(s: &UnixStream) -> io::Result<i32> {
         Ok(pid)
     }
 }
-fn parent(pid: i32) -> io::Result<i32> {
+pub(crate) fn parent(pid: i32) -> io::Result<i32> {
     let mut info = mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let n = mem::size_of::<libc::proc_bsdinfo>() as i32;
     unsafe {
@@ -323,7 +332,7 @@ fn parent(pid: i32) -> io::Result<i32> {
         Ok(info.assume_init().pbi_ppid as i32)
     }
 }
-fn process_path(pid: i32) -> io::Result<PathBuf> {
+pub(crate) fn process_path(pid: i32) -> io::Result<PathBuf> {
     let mut buf = [0u8; 4096];
     let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
     if n <= 0 {
@@ -333,15 +342,19 @@ fn process_path(pid: i32) -> io::Result<PathBuf> {
     Path::new(std::ffi::OsStr::from_bytes(&buf[..n as usize])).canonicalize()
 }
 fn call(req: Request) -> io::Result<Zeroizing<Vec<u8>>> {
-    let mut s = UnixStream::connect(root()?.join("agent.sock"))?;
-    timeout(&s)?;
-    if process_path(peer(&s)?)? != env::current_exe()?.canonicalize()? {
-        return Err(bad());
-    }
+    let mut s = connect_peer("agent.sock")?;
     json_line(&mut s, &req)?;
     let answer = line(&s)?;
     let data = answer.strip_prefix(b"OK ").ok_or_else(bad)?;
     Ok(Zeroizing::new(data.to_vec()))
+}
+fn connect_peer(name: &str) -> io::Result<UnixStream> {
+    let s = UnixStream::connect(root()?.join(name))?;
+    timeout(&s)?;
+    if process_path(peer(&s)?)? != env::current_exe()?.canonicalize()? {
+        return Err(bad());
+    }
+    Ok(s)
 }
 fn valid_pins(path: &str) -> bool {
     Path::new(path).is_absolute()
@@ -349,16 +362,16 @@ fn valid_pins(path: &str) -> bool {
             .chars()
             .any(|c| c.is_control() || matches!(c, '"' | '\\' | '%' | '$' | '\''))
 }
-fn protected(t: &Target, pins: &str, compression: bool) -> Command {
+fn protected(t: &Target, pins: &str, transport: &alias::Transport) -> Command {
     let mut c = Command::new(SSH);
-    if compression {
-        c.args(["-o", "Compression=yes"]);
-    }
+    transport.apply(&mut c);
     c.args([
         "-F",
         "/dev/null",
         "-o",
         "StrictHostKeyChecking=yes",
+        "-o",
+        "ForwardAgent=no",
         "-o",
         &format!("UserKnownHostsFile=\"{pins}\""),
         "-o",
@@ -367,8 +380,6 @@ fn protected(t: &Target, pins: &str, compression: bool) -> Command {
         "PreferredAuthentications=password",
         "-o",
         "NumberOfPasswordPrompts=1",
-        "-o",
-        "ConnectTimeout=15",
         "-p",
         &t.port.to_string(),
         "-l",
@@ -412,8 +423,17 @@ pub(crate) fn cli_with_config(config: Option<&Path>) -> Option<ExitCode> {
         .iter()
         .map(|s| s.to_str().map(str::to_owned))
         .collect::<Option<Vec<_>>>();
-    let target = strings.as_deref().and_then(|args| {
-        root().ok()?.join("agent.sock").exists().then_some(())?;
+    // Only strip standalone OpenSSH verbosity flags before the destination.
+    // All other option shapes retain the previous matching/fallback rules.
+    let args = strings.as_deref().unwrap_or_default();
+    let (verbose, args) = args.split_at(
+        args.iter()
+            .take_while(|s| matches!(s.as_str(), "-v" | "-vv" | "-vvv"))
+            .count(),
+    );
+    let target = (|| {
+        let dir = root().ok()?;
+        (dir.join("agent.sock").exists() || dir.join("approve.sock").exists()).then_some(())?;
         if let [dest] = args {
             let host = dest
                 .rsplit('@')
@@ -424,16 +444,37 @@ pub(crate) fn cli_with_config(config: Option<&Path>) -> Option<ExitCode> {
                 return alias::resolve(dest, config);
             }
         }
-        Target::cli(args).map(|t| (t, false))
+        Target::cli(args).map(|t| (t, alias::Transport::default()))
+    })();
+    let authorization = target.as_ref().and_then(|(t, _)| {
+        if let Ok(n) = call(Request::Start(t.clone())) {
+            return Some(Ok(n));
+        }
+        if !root().ok()?.join("approve.sock").exists() {
+            return None;
+        }
+        match approval::request(t) {
+            Ok(None) => None,
+            Ok(Some(n)) => Some(Ok(n)),
+            Err(e) => Some(Err(e)),
+        }
     });
-    if let Some((t, compression)) = target
-        && let Ok(n) = call(Request::Start(t.clone()))
+    if matches!(authorization, Some(Err(_))) {
+        eprintln!("Upass：密码授权已取消、过期或暂不可用，未连接服务器。");
+        return Some(ExitCode::FAILURE);
+    }
+    if let Some((t, transport)) = target
+        && let Some(Ok(n)) = authorization
         && let Ok((nonce, pins)) = serde_json::from_slice::<(String, String)>(&n)
         && nonce.len() == 64
         && valid_pins(&pins)
     {
         if let Ok(exe) = env::current_exe() {
-            let err = protected(&t, &pins, compression)
+            eprintln!("Upass：已匹配一次性授权；本次连接严格校验主机密钥，不转发 SSH agent。");
+            let base = protected(&t, &pins, &transport);
+            let err = Command::new(base.get_program())
+                .args(verbose)
+                .args(base.get_args())
                 .env("LC_ALL", "C")
                 .env("SSH_ASKPASS", exe)
                 .env("SSH_ASKPASS_REQUIRE", "force")

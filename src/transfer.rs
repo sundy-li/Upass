@@ -50,15 +50,15 @@ fn attachment(path: &Path) -> Result<Attachment> {
 }
 // An OS dialog can outlive its originating screen. Never resolve against another session/revision.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Ticket(u64, u64);
+pub(crate) struct Ticket(u64, u64);
 impl Ticket {
-    fn capture(st: Store) -> Self {
+    pub(crate) fn capture(st: Store) -> Self {
         Self(st.epoch.get_untracked(), st.rev.get_untracked())
     }
     fn permits(self, current: Self, unlocked: bool) -> bool {
         unlocked && self == current
     }
-    fn valid(self, st: Store) -> bool {
+    pub(crate) fn valid(self, st: Store) -> bool {
         if !self.permits(
             Self::capture(st),
             st.session.with_untracked(Option::is_some),

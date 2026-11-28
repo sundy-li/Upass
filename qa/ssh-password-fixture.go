@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
@@ -28,6 +29,16 @@ func main() {
 		}
 		return nil, fmt.Errorf("wrong fixture password")
 	}}
+	cfg.PublicKeyCallback = func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		line, err := os.ReadFile(filepath.Join(root, "agent.pub"))
+		if err == nil && c.User() == "qa" {
+			expected, _, _, _, err := ssh.ParseAuthorizedKey(line)
+			if err == nil && bytes.Equal(expected.Marshal(), key.Marshal()) {
+				return nil, nil
+			}
+		}
+		return nil, fmt.Errorf("unknown fixture key")
+	}
 	cfg.AddHostKey(signer)
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	must(err)

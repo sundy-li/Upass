@@ -20,6 +20,9 @@ use zeroize::Zeroizing;
 const LEGACY: &[u8; 8] = b"UPASS\x01\r\n";
 const MAGIC: &[u8; 8] = b"UPASS\x02\r\n";
 const SHARE: &[u8; 8] = b"UPSHR\x01\r\n";
+mod agent_key;
+#[cfg(all(test, target_os = "macos"))]
+mod agent_key_tests;
 mod biometric;
 pub use biometric::enrolled;
 mod exchange;
@@ -284,8 +287,11 @@ impl Session {
         let d = self.disk.as_mut().unwrap();
         let salt = random();
         let key = derive(new, &salt)?;
-        let bytes = seal(&self.data, &key, &salt)?;
+        let mut next = self.data.clone();
+        agent_key::rewrap(&mut next, &d.key, &key)?;
+        let bytes = seal(&next, &key, &salt)?;
         d.replace(bytes)?;
+        self.data = next;
         d.key = key;
         d.salt = salt;
         Ok(())
@@ -297,11 +303,15 @@ impl Session {
             version: u8,
             vault: &'a Records,
         }
+        let mut export = self.data.clone();
+        for e in &mut export.entries {
+            e.agent_key = None;
+        }
         let bytes = Zeroizing::new(
             serde_json::to_vec_pretty(&Export {
                 format: "upass-portable",
                 version: 1,
-                vault: &self.data,
+                vault: &export,
             })
             .map_err(|_| IO)?,
         );

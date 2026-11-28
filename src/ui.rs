@@ -217,6 +217,7 @@ pub fn kind_icon(k: Kind) -> &'static str {
         Kind::License => "license",
         Kind::Wireless => "wifi",
         Kind::Server => "server",
+        Kind::SshKey => "key",
     }
 }
 pub fn badge(k: Kind, size: f32) -> View {

@@ -35,7 +35,7 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
         d.tags = crate::model::join_tags(&tags.get_untracked());
         d.notes = notes.get_untracked();
         d.custom = fields.with_untracked(|v| v.iter().map(|(_, f)| f.clone()).collect());
-        if d.kind != Kind::Note {
+        if !matches!(d.kind, Kind::Note | Kind::SshKey) {
             d.secret = pass.get_untracked();
             d.account = user.get_untracked();
             d.extra = site.get_untracked();
@@ -102,6 +102,13 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
     }
     let details = dynamic(move || {
         let kind = k.get();
+        if kind == Kind::SshKey {
+            return view().child(label(
+                "保存条目后，可在详情中导入或生成 Ed25519 密钥。不要将私钥粘贴到备注或附件。",
+                14.,
+                MUTED,
+            ));
+        }
         if kind == Kind::Note {
             return view();
         }

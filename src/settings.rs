@@ -515,6 +515,57 @@ pub fn settings(st: Store) -> impl IntoElement {
         .child(shortcut_settings(st))
         .child(info)
         .child(security);
+    #[cfg(target_os = "macos")]
+    if !demo {
+        let email = signal(st.prefs.get_untracked().ssh_public_email);
+        pane = pane.child(
+            card()
+                .child(title("SSH Agent", 17.))
+                .child(named(
+                    "公钥导出邮箱（本机所有保管库）",
+                    field("name@example.com", email, false),
+                ))
+                .child(label(
+                    "复制或另存公钥时作为行末备注；留空则不添加。",
+                    13.,
+                    MUTED,
+                ))
+                .child(action("保存公钥邮箱", false, move || {
+                    let text = email.get_untracked();
+                    if let Some(s) = crate::preferences::ssh_email(&text) {
+                        st.set_pref(|p| p.ssh_public_email = s.into());
+                        if st.prefs.with_untracked(|p| p.ssh_public_email == s) {
+                            st.say("公钥邮箱设置已保存。");
+                        }
+                    } else {
+                        st.say("请输入单个有效邮箱，或留空。");
+                    }
+                }))
+                .child(label(
+                    "让系统 SSH 和 Git 使用保管库密钥签名。锁库会清除所有签名授权。",
+                    14.,
+                    MUTED,
+                ))
+                .child(dynamic(move || {
+                    let enabled = st.prefs.get().ssh_agent;
+                    action(
+                        if enabled {
+                            "关闭 SSH Agent 并撤销授权"
+                        } else {
+                            "启用 SSH Agent"
+                        },
+                        !enabled,
+                        move || {
+                            st.set_pref(|p| p.ssh_agent = !enabled);
+                            st.refresh_agent();
+                        },
+                    )
+                }))
+                .child(action("复制 IdentityAgent 配置行", false, move || {
+                    st.copy("    IdentityAgent ~/.upass-ssh/sign.sock")
+                })),
+        );
+    }
     if !demo {
         let b=card().child(title("加密备份",17.)).child(label("保存独立的加密快照。请使用新文件名，恢复时需要备份创建时的主密码。要并排验证备份，可在锁定页新建独立库，然后选「从备份恢复」。",14.,MUTED)).child(row().child(action("保存加密备份",false,move||backup(st))));
         pane = pane

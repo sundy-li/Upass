@@ -52,6 +52,14 @@ pub struct Store {
     pub bridge: Signal<Option<Rc<crate::extension::Bridge>>>,
     #[cfg(target_os = "macos")]
     pub ssh_grant: Signal<Option<Rc<crate::ssh_login::Grant>>>,
+    #[cfg(target_os = "macos")]
+    pub password_broker: Signal<Option<Rc<crate::ssh_login::approval::Broker>>>,
+    #[cfg(target_os = "macos")]
+    pub password_prompt: Signal<Option<Rc<crate::ssh_login::approval::Prompt>>>,
+    #[cfg(target_os = "macos")]
+    pub agent: Signal<Option<Rc<crate::key_agent::Agent>>>,
+    #[cfg(target_os = "macos")]
+    pub agent_prompt: Signal<Option<Rc<crate::key_agent::Prompt>>>,
     pub filter: Signal<Filter>,
     pub query: Signal<String>,
     pub selected: Signal<Option<u64>>,
@@ -80,6 +88,14 @@ impl Store {
             bridge: signal_with(None, SignalEquals::Never),
             #[cfg(target_os = "macos")]
             ssh_grant: signal_with(None, SignalEquals::Never),
+            #[cfg(target_os = "macos")]
+            password_broker: signal_with(None, SignalEquals::Never),
+            #[cfg(target_os = "macos")]
+            password_prompt: signal_with(None, SignalEquals::Never),
+            #[cfg(target_os = "macos")]
+            agent: signal_with(None, SignalEquals::Never),
+            #[cfg(target_os = "macos")]
+            agent_prompt: signal_with(None, SignalEquals::Never),
             filter: signal(Filter::All),
             query: signal(String::new()),
             selected: signal(None),
@@ -123,8 +139,32 @@ impl Store {
         self.epoch.update(|n| *n += 1);
         privacy::touch();
         self.session.set(Some(Rc::new(RefCell::new(s))));
+        #[cfg(target_os = "macos")]
+        self.refresh_agent();
+    }
+    #[cfg(target_os = "macos")]
+    pub fn refresh_agent(self) {
+        self.agent_prompt.set(None);
+        self.agent.set(None);
+        if self.prefs.get_untracked().ssh_agent && self.read(|s| !s.is_demo()) {
+            match crate::key_agent::Agent::start() {
+                Ok(a) => self.agent.set(Some(Rc::new(a))),
+                Err(_) => self.say("SSH Agent 未启动，请检查本机 socket 目录或其他 Upass 实例。"),
+            }
+        }
     }
     pub fn lock(self) {
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(p) = self.password_prompt.get_untracked() {
+                crate::ssh_login::approval::deny(self, &p)
+            }
+            if let Some(b) = self.password_broker.get_untracked() {
+                b.clear()
+            }
+            self.agent_prompt.set(None);
+            self.agent.set(None);
+        }
         #[cfg(target_os = "macos")]
         self.ssh_grant.set(None);
         self.bridge.set(None);

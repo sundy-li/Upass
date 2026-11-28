@@ -17,16 +17,18 @@ pub enum Kind {
     License,
     Wireless,
     Server,
+    SshKey,
 }
 impl Kind {
     /// Types offered in navigation and creation. Older kinds remain readable and editable.
-    pub const OFFERED: [Self; 6] = [
+    pub const OFFERED: [Self; 7] = [
         Self::Login,
         Self::Card,
         Self::Note,
         Self::Email,
         Self::Identity,
         Self::Server,
+        Self::SshKey,
     ];
     pub fn credentials(self) -> bool {
         matches!(self, Self::Login | Self::Email | Self::Server)
@@ -42,6 +44,7 @@ impl Kind {
             Self::License => "软件许可",
             Self::Wireless => "无线网络",
             Self::Server => "服务器",
+            Self::SshKey => "SSH 密钥",
         }
     }
     pub fn account(self) -> &'static str {
@@ -105,6 +108,15 @@ pub struct Entry {
     pub password_changed: i64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_key: Option<AgentKey>,
+}
+/// Even inside an unlocked Records snapshot the SSH seed stays encrypted.
+#[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct AgentKey {
+    pub public: [u8; 32],
+    pub nonce: [u8; 12],
+    pub sealed: Vec<u8>,
 }
 #[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct OldPassword {
