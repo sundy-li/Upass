@@ -56,6 +56,9 @@ pub struct Store {
     pub page: Signal<Page>,
     pub rev: Signal<u64>,
     pub epoch: Signal<u64>,
+    pub quick: Signal<bool>,
+    pub hotkey_failed: Signal<bool>,
+    pub recording_hotkey: Signal<bool>,
     pub audit: Signal<u8>,
     pub tag_target: Signal<String>,
     pub message: Signal<String>,
@@ -79,6 +82,9 @@ impl Store {
             page: signal(Page::Browse),
             rev: signal(0),
             epoch: signal(0),
+            quick: signal(false),
+            hotkey_failed: signal(false),
+            recording_hotkey: signal(false),
             audit: signal(0),
             tag_target: signal(String::new()),
             message: signal(String::new()),
@@ -102,17 +108,20 @@ impl Store {
     }
     pub fn begin(self, s: Session) {
         self.bridge.set(None);
+        let backup_error = s.rotate_backups().err();
         self.filter.set(Filter::All);
         self.query.set(String::new());
         self.selected.set(None);
         self.page.set(Page::Browse);
-        self.say("");
+        self.say(backup_error.unwrap_or(""));
         self.epoch.update(|n| *n += 1);
         privacy::touch();
         self.session.set(Some(Rc::new(RefCell::new(s))));
     }
     pub fn lock(self) {
         self.bridge.set(None);
+        self.recording_hotkey.set(false);
+        self.quick.set(false);
         self.epoch.update(|n| *n += 1);
         self.tag_target.set(String::new());
         self.audit.set(0);

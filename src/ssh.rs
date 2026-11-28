@@ -1,0 +1,249 @@
+//! Local SSH helpers. No subprocess, socket, terminal automation, or private key handling.
+use crate::{
+    model::{Attachment, Entry, Kind, Result},
+    state::Store,
+    transfer::{edit_item, pick, safe_name},
+    ui::*,
+};
+use data_encoding::{BASE64, BASE64_NOPAD};
+use nsh_core::{
+    file_dialog::{FileFilter, OpenDialog},
+    prelude::*,
+};
+use sha2::{Digest, Sha256};
+use std::{fs::File, io::Read, net::Ipv6Addr, path::Path};
+use zeroize::Zeroizing;
+const BAD_HOST: &str = "请填写有效的 SSH 主机地址（主机名、IP 或 主机:端口）和用户名。";
+const BAD_KEY: &str = "仅支持单行 OpenSSH Ed25519 公钥，不接受私钥、证书或 authorized_keys 选项。";
+const LIMIT: usize = 4096;
+fn command(host: &str, user: &str) -> Result<String> {
+    let host = host.trim();
+    let user = user.trim();
+    if user.len() > 64
+        || user.starts_with('-')
+        || !user
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    {
+        return Err(BAD_HOST);
+    }
+    let (name, port) = if let Some(rest) = host.strip_prefix('[') {
+        let (ip, end) = rest.split_once(']').ok_or(BAD_HOST)?;
+        ip.parse::<Ipv6Addr>().map_err(|_| BAD_HOST)?;
+        (
+            ip,
+            if end.is_empty() {
+                None
+            } else {
+                Some(end.strip_prefix(':').ok_or(BAD_HOST)?)
+            },
+        )
+    } else if host.parse::<Ipv6Addr>().is_ok() {
+        (host, None)
+    } else {
+        let (name, p) = host
+            .split_once(':')
+            .map_or((host, None), |(a, b)| (a, Some(b)));
+        if name.len() > 253
+            || !name.split('.').all(|l| {
+                !l.is_empty()
+                    && l.len() <= 63
+                    && !l.starts_with('-')
+                    && !l.ends_with('-')
+                    && l.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            })
+        {
+            return Err(BAD_HOST);
+        }
+        (name, p)
+    };
+    let mut cmd = String::from("ssh");
+    if let Some(p) = port {
+        let n = p
+            .parse::<u16>()
+            .ok()
+            .filter(|n| *n != 0 && p.bytes().all(|c| c.is_ascii_digit()))
+            .ok_or(BAD_HOST)?;
+        cmd.push_str(&format!(" -p {n}"));
+    }
+    if !user.is_empty() {
+        cmd.push_str(&format!(" -l {user}"));
+    }
+    Ok(format!("{cmd} -- {name}"))
+}
+struct PublicKey {
+    line: String,
+    fingerprint: String,
+}
+fn public_key(bytes: &[u8]) -> Result<PublicKey> {
+    if bytes.len() > LIMIT {
+        return Err(BAD_KEY);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| BAD_KEY)?;
+    let text = text
+        .strip_suffix("\r\n")
+        .or_else(|| text.strip_suffix('\n'))
+        .unwrap_or(text);
+    if text.chars().any(|c| c.is_control() && c != '\t') {
+        return Err(BAD_KEY);
+    }
+    let mut fields = text.split_ascii_whitespace();
+    if fields.next() != Some("ssh-ed25519") {
+        return Err(BAD_KEY);
+    }
+    let b64 = fields.next().ok_or(BAD_KEY)?;
+    let blob = BASE64.decode(b64.as_bytes()).map_err(|_| BAD_KEY)?;
+    // RFC 8709: exactly two SSH strings, the 11-byte type and the 32-byte public key.
+    if blob.len() != 51 || !blob.starts_with(b"\0\0\0\x0bssh-ed25519\0\0\0\x20") {
+        return Err(BAD_KEY);
+    }
+    Ok(PublicKey {
+        line: format!("ssh-ed25519 {b64}"),
+        fingerprint: format!("SHA256:{}", BASE64_NOPAD.encode(&Sha256::digest(&blob))),
+    })
+}
+fn key_attachment(a: &Attachment) -> Option<PublicKey> {
+    if !a.name.ends_with(".pub") || a.encoded.len() > LIMIT * 2 {
+        return None;
+    }
+    let bytes = Zeroizing::new(BASE64.decode(a.encoded.as_bytes()).ok()?);
+    public_key(&bytes).ok()
+}
+fn import(e: &mut Entry, path: &Path) -> Result<()> {
+    if !e.active() || e.kind != Kind::Server {
+        return Err("请先恢复条目。");
+    }
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|n| safe_name(n) && n.ends_with(".pub"))
+        .ok_or(BAD_KEY)?;
+    if !path
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() <= LIMIT as u64)
+    {
+        return Err(BAD_KEY);
+    }
+    let f = File::open(path).map_err(|_| BAD_KEY)?;
+    let mut bytes = Zeroizing::new(vec![]);
+    f.take((LIMIT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| BAD_KEY)?;
+    let key = public_key(&bytes)?;
+    if e.attachments
+        .iter()
+        .filter_map(key_attachment)
+        .any(|k| k.fingerprint == key.fingerprint)
+    {
+        return Err("此公钥已存在。");
+    }
+    if e.attachments.iter().any(|a| a.name == name) {
+        return Err("已有同名附件，请先重命名文件。");
+    }
+    if e.attachments.len() >= 4 {
+        return Err("每个条目最多 4 个附件。");
+    }
+    e.attachments.push(Attachment {
+        name: name.into(),
+        encoded: BASE64.encode(&bytes),
+    });
+    Ok(())
+}
+pub fn tools(st: Store, e: &Entry) -> View {
+    let id = e.id;
+    let mut area = card().child(title("SSH 登录", 17.));
+    match command(&e.extra, &e.account) {
+        Ok(cmd) => {
+            area = area.child(label(cmd.clone(), 13., INK)).child(action(
+                "复制 SSH 命令",
+                false,
+                move || st.copy(&cmd),
+            ));
+        }
+        Err(_) => area = area.child(label(BAD_HOST, 13., MUTED)),
+    };
+    area = area.child(label(
+        "在终端执行命令，核对主机指纹后再粘贴密码。Upass 不会自动发送凭据。",
+        13.,
+        MUTED,
+    ));
+    for a in &e.attachments {
+        if let Some(k) = key_attachment(a) {
+            area = area
+                .child(label(a.name.clone(), 13., INK))
+                .child(label(k.fingerprint, 13., MUTED))
+                .child(action("复制 SSH 公钥", false, move || st.copy(&k.line)));
+        }
+    }
+    area.child(action("导入 Ed25519 公钥", false, move || {
+        pick(
+            st,
+            OpenDialog::files().filter(FileFilter::new("OpenSSH public key", ["pub"])),
+            move |p| {
+                if edit_item(st, id, |e| import(e, &p)) {
+                    st.say("SSH 公钥已保存。");
+                }
+            },
+        )
+    }))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ssh_destinations_are_data_not_shell_fragments() {
+        assert_eq!(
+            command("[::1]:2222", "unit").unwrap(),
+            "ssh -p 2222 -l unit -- ::1"
+        );
+        assert_eq!(command("dev.example", "").unwrap(), "ssh -- dev.example");
+        for bad in [
+            "-F",
+            "host;id",
+            "x\ny",
+            "x:0",
+            "x:65536",
+            "host:2;id",
+            "$(date)",
+            "ssh://host",
+        ] {
+            assert!(command(bad, "unit").is_err());
+        }
+        assert!(command("localhost", "a b").is_err());
+    }
+    #[test]
+    fn import_validates_deduplicates_and_matches_openssh_fingerprint() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("qa.pub");
+        let mut blob = b"\0\0\0\x0bssh-ed25519\0\0\0\x20".to_vec();
+        blob.extend(0..32);
+        let line = format!("ssh-ed25519 {} test fixture\n", BASE64.encode(&blob));
+        std::fs::write(&path, &line).unwrap();
+        let mut e = Entry::blank(Kind::Server);
+        import(&mut e, &path).unwrap();
+        assert!(import(&mut e, &path).is_err());
+        let key = key_attachment(&e.attachments[0]).unwrap();
+        let info = std::process::Command::new("/usr/bin/ssh-keygen")
+            .args(["-E", "sha256", "-lf"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(info.status.success());
+        assert!(
+            String::from_utf8(info.stdout)
+                .unwrap()
+                .contains(&key.fingerprint)
+        );
+        assert!(!key.line.contains("fixture"));
+        for input in [
+            "-----BEGIN OPENSSH PRIVATE KEY-----",
+            "ssh-ed25519 YQ==",
+            &format!("{line}{line}"),
+            &format!("command=foo {line}"),
+        ] {
+            assert!(public_key(input.as_bytes()).is_err());
+        }
+        e.archived = true;
+        assert!(import(&mut e, &path).is_err());
+    }
+}

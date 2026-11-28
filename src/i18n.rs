@@ -15,6 +15,94 @@ pub fn tr(s: &str) -> &str {
         "无法启动本机连接，请检查端口 47631 是否被占用。" => {
             "Could not start local pairing. Check whether port 47631 is in use."
         }
+        "快速取用（快捷键不可用）" => "Quick Access (shortcut unavailable)",
+        "SSH 登录" => "SSH login",
+        "复制 SSH 命令" => "Copy SSH command",
+        "复制 SSH 公钥" => "Copy SSH public key",
+        "导入 Ed25519 公钥" => "Import Ed25519 public key",
+        "请填写有效的 SSH 主机地址（主机名、IP 或 主机:端口）和用户名。" => {
+            "Enter a valid SSH hostname, IP address or host:port, and an optional username."
+        }
+        "在终端执行命令，核对主机指纹后再粘贴密码。Upass 不会自动发送凭据。" => {
+            "Run the command in your terminal. Verify the host fingerprint before pasting a password. Upass never sends credentials automatically."
+        }
+        "仅支持单行 OpenSSH Ed25519 公钥，不接受私钥、证书或 authorized_keys 选项。" => {
+            "Select one plain OpenSSH Ed25519 public key, not a private key, certificate, or authorized_keys options."
+        }
+        "此公钥已存在。" => "This public key is already present.",
+        "已有同名附件，请先重命名文件。" => {
+            "An attachment has this name. Rename the file first."
+        }
+        "SSH 公钥已保存。" => "SSH public key saved.",
+        "快速取用" => "Quick Access",
+        "关闭快捷键" => "Disable shortcut",
+        "空格" => "Space",
+        "快速取用快捷键" => "Quick Access shortcut",
+        "当前设置" => "Current setting",
+        "录制时按住至少两个修饰键，再按字母、数字或空格。Esc 取消。" => {
+            "Hold at least two modifiers, then press a letter, digit, or Space. Esc cancels."
+        }
+        "录制快捷键" => "Record shortcut",
+        "取消录制" => "Cancel recording",
+        "组合无效，请重新按键。" => "Invalid combination. Try again.",
+        "请按下新的组合键…" => "Press your new shortcut…",
+        "快速搜索条目" => "Quick search items",
+        "无法注册此快捷键，可能已被占用。请更换组合。" => {
+            "Shortcut unavailable; it may already be in use. Choose another combination."
+        }
+        "此条目没有该字段。" => "No such field on this item.",
+        "↵ 密码" => "↵ Password",
+        "⌘U 账号" => "⌘U Username",
+        "⌘T 验证码" => "⌘T Code",
+        "从 1Password 迁移" => "Import from 1Password",
+        "选择 .1pux 并对账" => "Choose .1pux and review",
+        "1PUX 是明文。一次选择一个源库；不会覆盖已有条目。请核对差异并单独检查 Passkey。" => {
+            "1PUX is unencrypted. Choose one source vault at a time. Existing items are kept. Review differences and check passkeys separately."
+        }
+        "将所选源库导入当前库" => "Import source into this vault",
+        "导入完成，可在设置中回退。" => "Imported. You can roll back in Settings.",
+        "上一页" => "Previous",
+        "下一页" => "Next",
+        "自动轮换备份" => "Rotating backups",
+        "保留最近七个有变更的 UTC 日期。默认在本机；防止设备丢失请另选独立磁盘。" => {
+            "Keeps the last seven changed UTC dates. Choose a separate disk for protection against device loss."
+        }
+        "最近备份" => "Last backup",
+        "选择备份目录" => "Choose backup folder",
+        "立即备份" => "Back up now",
+        "自动备份失败；请检查备份位置或重新选择目录。" => {
+            "Backup failed. Check the destination or select another folder."
+        }
+        "可移植导出" => "Portable export",
+        "导出明文 JSON" => "Export unencrypted JSON",
+        "JSON 可由其他工具读取，不受主密码保护。不是加密备份。" => {
+            "Readable by other tools, without the master password. Not an encrypted backup."
+        }
+        "导出整个库的明文 JSON？包含密码、验证码种子、附件和历史记录。" => {
+            "Export the entire vault unencrypted, including passwords, OTP seeds, attachments and history?"
+        }
+        "明文文件已写入，请妥善处置。" => {
+            "Unencrypted file saved. Handle it with care."
+        }
+        "可迁入" => "Ready",
+        "已存在，跳过" => "Already present; skipped",
+        "有差异" => "Partial",
+        "无法迁入" => "Blocked",
+        "未映射类别 → 安全笔记" => "Unmapped category → secure note",
+        "Passkey 不可迁移" => "Passkey not transferable",
+        "验证码仅保留原值" => "OTP retained as text only",
+        "其他密码 → 保密字段" => "Additional password → protected field",
+        "附加网址 → 保密字段" => "Additional URL → protected field",
+        "缺少来源标识" => "Missing source ID",
+        "未知条目状态" => "Unknown item state",
+        "不支持的条目结构" => "Unsupported item structure",
+        "旧密码仅保留最近 5 次" => "Only the last five passwords are kept",
+        "无法读取此 1PUX 文件（需要未加密的 v3 ZIP）。" => {
+            "Cannot read this 1PUX file (expected an unencrypted v3 ZIP)."
+        }
+        "1PUX 超出安全读取上限，请按库分批迁移。" => {
+            "1PUX exceeds the import limit. Use a smaller export."
+        }
         "界面设置" => "Appearance",
         "外观模式" => "Appearance mode",
         "浅色主题" => "Light theme",

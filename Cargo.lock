@@ -1473,7 +1473,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-app-upass"
-version = "0.2.0"
+version = "0.3.4"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1494,6 +1494,7 @@ dependencies = [
  "tungstenite",
  "url",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

@@ -15,6 +15,17 @@ static NSPasteboard *board(void) {
   return NSPasteboard.generalPasteboard;
 #endif
 }
+// Only remember the app that invoked Quick Access. No keystrokes, clipboard reads or Accessibility permissions.
+static NSRunningApplication *previousApp;
+void up_quick_activate(void) {
+  void (^work)(void) = ^{ NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
+    previousApp = app.processIdentifier != NSProcessInfo.processInfo.processIdentifier ? app : nil;
+    [NSApp activateIgnoringOtherApps:YES]; };
+  if (NSThread.isMainThread) work(); else dispatch_sync(dispatch_get_main_queue(),work);
+}
+void up_quick_return(void) {
+  dispatch_async(dispatch_get_main_queue(), ^{ if (NSApp.isActive && previousApp && !previousApp.terminated) [previousApp activateWithOptions:0]; previousApp=nil; });
+}
 static NSInteger owned = -1;
 static _Atomic(bool) mustLock = false;
 static _Atomic(unsigned long long) lastInput = 0;

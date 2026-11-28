@@ -72,7 +72,7 @@ impl Ticket {
         true
     }
 }
-fn pick(st: Store, dialog: OpenDialog, done: impl FnOnce(PathBuf) + 'static) {
+pub(crate) fn pick(st: Store, dialog: OpenDialog, done: impl FnOnce(PathBuf) + 'static) {
     let stamp = Ticket::capture(st);
     spawn(async move {
         let p = pick_paths(dialog).await;
@@ -90,7 +90,7 @@ fn pick(st: Store, dialog: OpenDialog, done: impl FnOnce(PathBuf) + 'static) {
         }
     });
 }
-fn save(st: Store, name: String, done: impl FnOnce(PathBuf) + 'static) {
+pub(crate) fn save(st: Store, name: String, done: impl FnOnce(PathBuf) + 'static) {
     let stamp = Ticket::capture(st);
     spawn(async move {
         let p = pick_save_path(SaveDialog::new().file_name(name)).await;
@@ -104,7 +104,7 @@ fn save(st: Store, name: String, done: impl FnOnce(PathBuf) + 'static) {
         }
     });
 }
-fn confirm(st: Store, text: &'static str, done: impl FnOnce() + 'static) {
+pub(crate) fn confirm(st: Store, text: &'static str, done: impl FnOnce() + 'static) {
     let stamp = Ticket::capture(st);
     let answer = nsh_base::alert_dialog()
         .title(tr(text))
@@ -129,7 +129,7 @@ fn pending_dialog_cannot_authorize_locked_reopened_or_mutated_session() {
     assert!(!before.permits(Ticket(2, 0), true));
     assert!(!before.permits(Ticket(1, 1), true));
 }
-fn edit_item(st: Store, id: u64, f: impl FnOnce(&mut Entry) -> Result<()>) -> bool {
+pub(crate) fn edit_item(st: Store, id: u64, f: impl FnOnce(&mut Entry) -> Result<()>) -> bool {
     st.mutate(|r| {
         let mut e = r
             .get(id)

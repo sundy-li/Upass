@@ -6,16 +6,22 @@ mod entry_menu;
 mod exchange_tests;
 mod extension;
 mod gate;
+mod hotkey;
 mod i18n;
 #[cfg(test)]
 mod import_tests;
 mod library;
 mod migration;
 mod model;
+mod onepux;
 mod otp;
+mod portability;
 mod preferences;
 mod privacy;
+mod quick;
+mod recorder;
 mod settings;
+mod ssh;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -54,6 +60,12 @@ pub fn App() -> impl IntoElement {
             }
         }
     });
+    set_interval(Duration::from_secs(60), move || {
+        if let Some(Err(m)) = st.read(|s| Some(s.rotate_backups())) {
+            st.say(m);
+        }
+    });
+    let quick = quick::setup(st);
     let workspace = move || {
         on_key("mod+l", move |_| st.lock());
         view()
@@ -87,10 +99,25 @@ pub fn App() -> impl IntoElement {
                         12.,
                         ui::GREEN,
                     ))
-                    .child(ui::label("⌘F 搜索     ⌘N 新建     ⌘, 设置", 11., ui::MUTED)),
+                    .child(ui::action(
+                        move || {
+                            if st.hotkey_failed.get() {
+                                ui::tr("快速取用（快捷键不可用）").to_owned()
+                            } else {
+                                let h = st.prefs.get().hotkey;
+                                if h == hotkey::Hotkey::Off {
+                                    ui::tr("快速取用").into()
+                                } else {
+                                    format!("{} {}", ui::tr("快速取用"), h.label())
+                                }
+                            }
+                        },
+                        false,
+                        move || st.quick.set(true),
+                    )),
             )
     };
-    dynamic(move || {
+    view().flex_1().child(quick).child(dynamic(move || {
         // Rebuild presentation on explicit preference changes, never on a system color change.
         st.prefs.get();
         view().flex_1().bg(ui::PAPER).child(
@@ -105,5 +132,5 @@ pub fn App() -> impl IntoElement {
                 })
             }),
         )
-    })
+    }))
 }

@@ -47,6 +47,7 @@ pub struct Prefs {
     pub light: Light,
     pub dark: Dark,
     pub language: Language,
+    pub hotkey: crate::hotkey::Hotkey,
 }
 impl Prefs {
     pub fn load(root: &Path) -> Self {
@@ -164,10 +165,17 @@ mod tests {
             mode: Mode::Dark,
             dark: Dark::Nord,
             language: Language::English,
+            hotkey: crate::hotkey::Hotkey::Off,
             ..Prefs::default()
         };
         p.save(dir).unwrap();
         assert_eq!(Prefs::load(dir), p);
+        for json in [r#"{"mode":"dark"}"#, r#"{"mode":"dark","hotkey":"cmd+q"}"#] {
+            fs::write(dir.join("preferences.json"), json).unwrap();
+            let p = Prefs::load(dir);
+            assert_eq!(p.mode, Mode::Dark);
+            assert_eq!(p.hotkey, crate::hotkey::Hotkey::DEFAULT);
+        }
         fs::write(dir.join("preferences.json"), "not JSON").unwrap();
         assert_eq!(Prefs::load(dir), Prefs::default());
     }

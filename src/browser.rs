@@ -735,6 +735,9 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
                 ALERT,
             ));
         }
+        if kind == Kind::Server {
+            content = content.child(crate::ssh::tools(st, &e));
+        }
         content = content.child(crate::transfer::entry_tools(st, &e));
     }
     let date = Local

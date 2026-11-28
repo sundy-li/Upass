@@ -1,5 +1,5 @@
 {
-  "name":"Upass", "id":"app.upass.desktop", "version":"0.2.0", "build":10,
+  "name":"Upass", "id":"app.upass.desktop", "version":"0.3.4", "build":15,
   "icon":"assets/icon.png", "appearance":"system", "rust":".", "root":"App",
   "window":{"title":"Upass","defaultSize":{"width":1040,"height":700},"minSize":{"width":890,"height":570}}
 }

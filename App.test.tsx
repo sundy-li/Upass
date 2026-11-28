@@ -44,6 +44,15 @@ test("new categories create and filter records in the narrow inspector", async (
   expect(app.texts()).not.toContain("Card QA");
 });
 
+test('SSH helpers appear only on an active server', async()=>{
+  const app=await open('.', {width:1040,height:740});await app.press('体验演示库');
+  await app.press('服务器');await app.press('label:新建条目');
+  await app.type('条目名称','SSH fixture');await app.type('账号或姓名','qa');await app.type('主机地址','dev.example:2222');await app.press('保存条目');
+  await app.waitFor('ssh -p 2222 -l qa -- dev.example');await app.waitFor('导入 Ed25519 公钥');
+  await app.rightClick('id:entry-list >> text:SSH fixture');await app.chooseMenuItem('归档');await app.press('已归档');await app.waitFor('已归档 · 请先恢复再使用');
+  expect(app.texts()).not.toContain('复制 SSH 命令');expect(app.texts()).not.toContain('导入 Ed25519 公钥');
+});
+
 test("right-click actions target the clicked record and preserve its fields", async () => {
   const app = await open(".",{width:1040,height:740});
   await app.press("体验演示库");
@@ -111,6 +120,22 @@ test("tag filters, empty labels, inherited tags and Escape return", async () => 
   await app.press("保管库设置");
   await app.keyboard.press("escape");
   await app.waitFor("Tagged example");
+});
+
+test("quick access is a separate dismissible window", async()=>{
+  const app=await open(".",{width:1040,height:740});expect(app.window("upass-quick").state()).toBeNull();
+  await app.press("体验演示库");const quick=app.texts().find(t=>t.startsWith("快速取用"));expect(!!quick).toBe(true);
+  await app.press(quick!);expect(app.window("upass-quick").state()).not.toBeNull();
+  await app.keyboard.press('g');await app.keyboard.press('i');await app.keyboard.press('t');
+  expect(app.value('快速搜索条目')).toBe('git');
+  await app.waitFor('Git 仓库    lin@example.test');
+  expect(app.texts()).not.toContain('Arc 工作空间    studio@example.test');
+  await app.keyboard.press('z');
+  await app.waitFor('没有匹配的条目');
+  for(let i=0;i<4;i++) await app.keyboard.press('backspace');
+  await app.waitFor('Arc 工作空间    studio@example.test');
+  expect(app.value('搜索名称、账号、标签')).toBe('');
+  await app.window("upass-quick").pressClose();expect(app.window("upass-quick").state()).toBeNull();await app.waitFor("Arc 工作空间");
 });
 
 test("tag management, audit chips and guarded sharing", async()=>{

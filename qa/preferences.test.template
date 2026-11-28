@@ -7,6 +7,12 @@ test('settings shortcut, light/dark palettes, language and restart', async () =>
   await app.keyboard.press('mod+,');
   await app.waitFor('界面设置');
   expect(app.texts()).not.toContain('保存加密备份');
+  await app.waitFor('✓ ⌃⌥空格');
+  await app.press('⇧⌘空格');
+  await app.waitFor('✓ ⇧⌘空格');
+  await app.press('关闭快捷键');
+  await app.waitFor('录制快捷键');
+  await app.press('⇧⌘空格');
   // Mode already follows macOS; the unchecked System button belongs to Language.
   await app.press('跟随系统');
   await app.waitFor('Appearance');
@@ -37,10 +43,18 @@ test('settings shortcut, light/dark palettes, language and restart', async () =>
   await again.waitFor('Isolated test directory');
   await again.keyboard.press('mod+,');
   await again.waitFor('✓ Dark');
+  await again.waitFor('✓ ⇧⌘Space');
+  await again.waitFor('Record shortcut');
+  await again.press('Disable shortcut');
+  await again.waitFor('✓ Disable shortcut');
   expect(again.texts()).toContain('✓ Nord');
   expect(again.texts()).not.toContain('✓ GitHub Light');
   await again.press('Light');
   await again.waitFor('✓ GitHub Light');
   expect(again.texts()).not.toContain('Dark theme');
   expect(again.texts()).toContain('✓ English');
+  await again.keyboard.press('escape');
+  await again.press('Try demo vault');
+  await again.press('Quick Access');
+  expect(again.window('upass-quick').state()).not.toBeNull();
 });

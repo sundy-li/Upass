@@ -91,6 +91,89 @@ fn appearance(st: Store) -> View {
             |p, v| p.language = v,
         ))
 }
+fn shortcut_settings(st: Store) -> View {
+    use crate::hotkey::Hotkey;
+    let h = st.prefs.get_untracked().hotkey;
+    use crate::recorder::{Capture, Recorder};
+    let invalid = signal(false);
+    cleanup(move || st.recording_hotkey.set(false));
+    effect(move || {
+        if !st.recording_hotkey.get() {
+            return;
+        }
+        let recorder = Recorder::new();
+        set_interval(
+            std::time::Duration::from_millis(40),
+            move || match recorder.poll() {
+                Capture::Waiting => {}
+                Capture::Invalid => invalid.set(true),
+                Capture::Cancel => st.recording_hotkey.set(false),
+                Capture::Done(k) => {
+                    st.recording_hotkey.set(false);
+                    st.set_pref(|p| p.hotkey = k);
+                }
+            },
+        );
+    });
+    let mut presets = row().flex_wrap();
+    for k in [Hotkey::DEFAULT, Hotkey::SHIFT_CMD_SPACE, Hotkey::Off] {
+        let name = k.label();
+        let selected = k == h;
+        presets = presets.child(action(
+            if selected {
+                format!("✓ {name}")
+            } else {
+                name
+            },
+            selected,
+            move || {
+                st.recording_hotkey.set(false);
+                invalid.set(false);
+                st.set_pref(|p| p.hotkey = k);
+            },
+        ));
+    }
+    card()
+        .child(title("快速取用快捷键", 17.))
+        .child(presets)
+        .child(label(
+            "录制时按住至少两个修饰键，再按字母、数字或空格。Esc 取消。",
+            13.,
+            MUTED,
+        ))
+        .child(row().child(action(
+            move || {
+                tr(if st.recording_hotkey.get() {
+                    "取消录制"
+                } else {
+                    "录制快捷键"
+                })
+            },
+            false,
+            move || {
+                invalid.set(false);
+                st.recording_hotkey.update(|v| *v = !*v);
+            },
+        )))
+        .child(label(
+            move || {
+                if st.recording_hotkey.get() {
+                    tr(if invalid.get() {
+                        "组合无效，请重新按键。"
+                    } else {
+                        "请按下新的组合键…"
+                    })
+                    .into()
+                } else if st.hotkey_failed.get() {
+                    tr("无法注册此快捷键，可能已被占用。请更换组合。").into()
+                } else {
+                    format!("{}：{}", tr("当前设置"), h.label())
+                }
+            },
+            13.,
+            MUTED,
+        ))
+}
 pub fn locked_settings(st: Store) -> impl IntoElement {
     scroll().flex_1().bg(PAPER).child(
         view().items_center().p_6().child(
@@ -112,6 +195,7 @@ pub fn locked_settings(st: Store) -> impl IntoElement {
                         )),
                 )
                 .child(appearance(st))
+                .child(shortcut_settings(st))
                 .child(label(move || tr(&st.message.get()).to_owned(), 13., ALERT)),
         ),
     )
@@ -379,6 +463,7 @@ pub fn settings(st: Store) -> impl IntoElement {
         )
         .child(title("保管库设置", 28.))
         .child(appearance(st))
+        .child(shortcut_settings(st))
         .child(info)
         .child(security);
     if !demo {
@@ -386,6 +471,7 @@ pub fn settings(st: Store) -> impl IntoElement {
         pane = pane
             .child(extension_settings(st))
             .child(b)
+            .child(crate::portability::tools(st))
             .child(importer(st))
             .child(crate::transfer::settings(st));
     }

@@ -22,6 +22,7 @@ const LEGACY: &[u8; 8] = b"UPASS\x01\r\n";
 const MAGIC: &[u8; 8] = b"UPASS\x02\r\n";
 const SHARE: &[u8; 8] = b"UPSHR\x01\r\n";
 mod exchange;
+mod rotation;
 const MAX: u64 = 16 * 1024 * 1024;
 const IO: &str = "无法读写保管库。请检查文件权限和剩余磁盘空间。";
 const AUTH: &str = "无法解锁：主密码不正确，或文件已损坏。";
@@ -270,6 +271,23 @@ impl Session {
         d.key = key;
         d.salt = salt;
         Ok(())
+    }
+    pub fn export_json(&self, path: &Path) -> Result<()> {
+        #[derive(serde::Serialize)]
+        struct Export<'a> {
+            format: &'static str,
+            version: u8,
+            vault: &'a Records,
+        }
+        let bytes = Zeroizing::new(
+            serde_json::to_vec_pretty(&Export {
+                format: "upass-portable",
+                version: 1,
+                vault: &self.data,
+            })
+            .map_err(|_| IO)?,
+        );
+        write(path, &bytes, true)
     }
     pub fn backup(&self, path: &Path) -> Result<()> {
         let d = self.disk.as_ref().ok_or("演示库不写入磁盘。")?;
