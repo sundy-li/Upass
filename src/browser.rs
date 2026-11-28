@@ -69,8 +69,9 @@ pub fn browse(st: Store) -> impl IntoElement {
         .child(icon_action("新建条目", "plus", false, false, new_entry))
         .child(dynamic(move || {
             let id = current.get();
-            let disabled =
-                mode.get() != Inspector::Detail || id.is_none() || st.filter.get() == Filter::Trash;
+            let disabled = mode.get() != Inspector::Detail
+                || id.is_none()
+                || matches!(st.filter.get(), Filter::Trash | Filter::Archive);
             icon_action("编辑", "edit", false, disabled, move || {
                 if !disabled && let Some(id) = id {
                     st.say("");
@@ -175,14 +176,21 @@ pub fn browse(st: Store) -> impl IntoElement {
             let dest = Filter::Tag(name.clone());
             let key = dest.clone();
             let selected = computed(move || st.filter.get() == key);
-            rows = rows.child(nav(
-                &name,
-                "tag",
-                true,
-                move || Some(n),
-                move || selected.get(),
-                move || pick_filter(dest.clone()),
-            ));
+            let tag = name.clone();
+            rows = rows.child(
+                view()
+                    .on_context_menu(move |e: &ContextMenuEvent| {
+                        crate::transfer::tag_menu(st, mode, &tag, e)
+                    })
+                    .child(nav(
+                        &name,
+                        "tag",
+                        true,
+                        move || Some(n),
+                        move || selected.get(),
+                        move || pick_filter(dest.clone()),
+                    )),
+            );
         }
         rows
     });
@@ -213,7 +221,11 @@ pub fn browse(st: Store) -> impl IntoElement {
             let meta = computed(move || {
                 st.rev.get();
                 id.get().and_then(|i| {
-                    st.read(|s| s.data.get(i).map(|e| (e.title.clone(), e.kind, e.favorite)))
+                    st.read(|s| {
+                        s.data
+                            .get(i)
+                            .map(|e| (e.title.clone(), e.kind, e.favorite, e.subtitle()))
+                    })
                 })
             });
             view()
@@ -250,21 +262,15 @@ pub fn browse(st: Store) -> impl IntoElement {
                                     .number_of_lines(1),
                                 )
                                 .child(label(
-                                    move || {
-                                        meta.get()
-                                            .map(|x| {
-                                                format!(
-                                                    "{}{}",
-                                                    tr(x.1.label()),
-                                                    if x.2 { tr("  ·  已收藏") } else { "" }
-                                                )
-                                            })
-                                            .unwrap_or_default()
-                                    },
+                                    move || meta.get().map(|x| x.3).unwrap_or_default(),
                                     13.,
                                     MUTED,
                                 )),
-                        ),
+                        )
+                        .child(when(
+                            move || meta.get().is_some_and(|x| x.2),
+                            move || glyph("star-on", 13., false),
+                        )),
                 ))
         },
     )
@@ -299,9 +305,30 @@ pub fn browse(st: Store) -> impl IntoElement {
                     MUTED,
                 )),
         )
+        .child(when(
+            move || st.filter.get() == Filter::Risk,
+            move || {
+                dynamic(move || {
+                    let mut bar = row().flex_wrap();
+                    for (code, name) in [(0, "全部"), (1, "重复"), (2, "弱密码"), (3, "缺失")]
+                    {
+                        bar = bar.child(action(name, st.audit.get() == code, move || {
+                            st.audit.set(code)
+                        }));
+                    }
+                    bar
+                })
+            },
+        ))
         .child(list);
     let inspector = dynamic(move || {
         match mode.get() {
+            Inspector::ManageTag(op) => {
+                return crate::transfer::tag_panel(st, mode, op).into_element();
+            }
+            Inspector::Share(id) => {
+                return crate::transfer::share_panel(st, mode, id).into_element();
+            }
             Inspector::NewTag => return tag_editor(st, mode).into_element(),
             Inspector::AddTags(id) => {
                 return crate::entry_menu::tags_panel(st, mode, id).into_element();
@@ -471,7 +498,19 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
     let purge = signal(false);
     let show_notes = signal(false);
     let mut actions = row();
-    if !e.trashed {
+    if e.archived && !e.trashed {
+        actions = actions.child(action("取消归档", true, move || {
+            st.mutate(|r| {
+                let e = r
+                    .entries
+                    .iter_mut()
+                    .find(|e| e.id == id)
+                    .ok_or("找不到条目。")?;
+                e.archived = false;
+                Ok(())
+            });
+        }));
+    } else if !e.trashed {
         actions = actions.child(icon_action(
             if e.favorite { "取消收藏" } else { "收藏" },
             if e.favorite { "star-on" } else { "star" },
@@ -517,146 +556,186 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
             )
             .child(actions),
     );
-    let mut rows = Vec::new();
-    if kind != Kind::Note {
-        for (name, value, private) in [
-            (kind.account(), &e.account, false),
-            (kind.secret(), &e.secret, true),
-            (kind.extra(), &e.extra, false),
-        ] {
-            if value.is_empty() {
-                continue;
-            }
-            let val = value.clone();
-            let val2 = value.clone();
-            let mut buttons = row();
-            if matches!(kind, Kind::Login | Kind::Email)
-                && name == kind.extra()
-                && let Some(url) = website(value)
-            {
-                buttons = buttons.child(icon_action(
-                    "打开网站",
-                    "external",
-                    false,
-                    false,
-                    move || {
-                        let answer = open_url(url.clone());
-                        spawn(async move {
-                            if !answer.await {
-                                st.say("系统未能打开此网站。");
-                            }
-                        });
-                    },
-                ));
-            }
-            if private {
-                buttons = buttons.child(reveal_action(reveal, "显示", "隐藏"));
-            }
-            let display = if private {
-                protected_value(reveal, val).into_element()
-            } else {
-                label(val, 15., INK).into_element()
-            };
-            rows.push(detail_field(tr(name), display, buttons, move || {
-                st.copy(&val2)
-            }));
-        }
-    }
-    if let Ok(otp) = crate::otp::Otp::parse(&e.otp) {
-        let period = otp.period;
-        let seed = std::rc::Rc::new(otp);
-        let now = signal(Utc::now().timestamp() as u64);
-        set_interval(Duration::from_secs(1), move || {
-            now.set(Utc::now().timestamp() as u64)
-        });
-        let seed2 = seed.clone();
-        let code = view()
-            .gap_1()
-            .child(
-                label(move || seed.code(now.get()), 21., GREEN)
-                    .letter_spacing(px(2.))
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(label(
-                move || {
-                    let s = period - now.get() % period;
-                    if english() {
-                        format!("Refreshes in {s}s")
-                    } else {
-                        format!("{s} 秒后刷新")
-                    }
-                },
-                12.,
-                MUTED,
-            ));
-        rows.push(detail_field(
-            if english() {
-                "one-time code"
-            } else {
-                "验证码"
-            },
-            code,
-            row(),
-            move || st.copy(&seed2.code(Utc::now().timestamp() as u64)),
-        ));
-    }
-    for custom in &e.custom {
-        let shown = signal(false);
-        let copy = custom.value.clone();
-        rows.push(detail_field(
-            &custom.name,
-            protected_value(shown, custom.value.clone()),
-            row().child(reveal_action(shown, "查看字段", "收起字段")),
-            move || st.copy(&copy),
-        ));
-    }
-    if !e.notes.is_empty() {
-        let copy = e.notes.clone();
-        rows.push(detail_field(
-            tr("备注"),
-            protected_value(show_notes, e.notes.clone()),
-            row().child(reveal_action(show_notes, "查看备注", "收起备注")),
-            move || st.copy(&copy),
-        ));
-    }
-    if !e.tags.is_empty() {
-        let copy = e.tags.clone();
-        rows.push(detail_field(
-            tr("标签"),
-            label(e.tags.clone(), 14., GREEN),
-            row(),
-            move || st.copy(&copy),
-        ));
-    }
-    if !rows.is_empty() {
-        let mut sheet = view()
-            .bg(CARD)
-            .border_1()
-            .border_color(LINE)
-            .rounded(px(12.))
-            .px_3();
-        for (i, field) in rows.into_iter().enumerate() {
-            if i > 0 {
-                sheet = sheet.child(view().h(px(1.)).bg(LINE));
-            }
-            sheet = sheet.child(field);
-        }
-        content = content.child(sheet);
-    }
-    if let Some(r) = st.read(|s| s.data.risk(&e)) {
+    if !e.active() {
         content = content.child(label(
-            format!(
-                "{}   /   {}",
-                if english() {
-                    "Password warning"
-                } else {
-                    "密码提醒"
-                },
-                tr(r)
-            ),
-            13.,
+            if e.trashed {
+                "回收站 · 请先恢复再使用"
+            } else {
+                "已归档 · 请先恢复再使用"
+            },
+            14.,
             ALERT,
         ));
+        for (name, value) in [
+            (kind.account(), e.account.as_str()),
+            (kind.extra(), e.extra.as_str()),
+            ("标签", e.tags.as_str()),
+        ] {
+            if !value.is_empty() {
+                content = content.child(row().child(label(name, 13., MUTED)).child(label(
+                    value.to_owned(),
+                    14.,
+                    INK,
+                )));
+            }
+        }
+        if !e.secret.is_empty() {
+            content = content.child(row().child(label(kind.secret(), 13., MUTED)).child(label(
+                "••••••",
+                14.,
+                INK,
+            )));
+        }
+        for f in &e.custom {
+            content = content.child(row().child(label(f.name.clone(), 13., MUTED)).child(label(
+                "••••••",
+                14.,
+                INK,
+            )));
+        }
+    } else {
+        let mut rows = Vec::new();
+        if kind != Kind::Note {
+            for (name, value, private) in [
+                (kind.account(), &e.account, false),
+                (kind.secret(), &e.secret, true),
+                (kind.extra(), &e.extra, false),
+            ] {
+                if value.is_empty() {
+                    continue;
+                }
+                let val = value.clone();
+                let val2 = value.clone();
+                let mut buttons = row();
+                if matches!(kind, Kind::Login | Kind::Email)
+                    && name == kind.extra()
+                    && let Some(url) = website(value)
+                {
+                    buttons = buttons.child(icon_action(
+                        "打开网站",
+                        "external",
+                        false,
+                        false,
+                        move || {
+                            let answer = open_url(url.clone());
+                            spawn(async move {
+                                if !answer.await {
+                                    st.say("系统未能打开此网站。");
+                                }
+                            });
+                        },
+                    ));
+                }
+                if private {
+                    buttons = buttons.child(reveal_action(reveal, "显示", "隐藏"));
+                }
+                let display = if private {
+                    protected_value(reveal, val).into_element()
+                } else {
+                    label(val, 15., INK).into_element()
+                };
+                rows.push(detail_field(tr(name), display, buttons, move || {
+                    st.copy(&val2)
+                }));
+            }
+        }
+        if let Ok(otp) = crate::otp::Otp::parse(&e.otp) {
+            let period = otp.period;
+            let seed = std::rc::Rc::new(otp);
+            let now = signal(Utc::now().timestamp() as u64);
+            set_interval(Duration::from_secs(1), move || {
+                now.set(Utc::now().timestamp() as u64)
+            });
+            let seed2 = seed.clone();
+            let code = view()
+                .gap_1()
+                .child(
+                    label(move || seed.code(now.get()), 21., GREEN)
+                        .letter_spacing(px(2.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(label(
+                    move || {
+                        let s = period - now.get() % period;
+                        if english() {
+                            format!("Refreshes in {s}s")
+                        } else {
+                            format!("{s} 秒后刷新")
+                        }
+                    },
+                    12.,
+                    MUTED,
+                ));
+            rows.push(detail_field(
+                if english() {
+                    "one-time code"
+                } else {
+                    "验证码"
+                },
+                code,
+                row(),
+                move || st.copy(&seed2.code(Utc::now().timestamp() as u64)),
+            ));
+        }
+        for custom in &e.custom {
+            let shown = signal(false);
+            let copy = custom.value.clone();
+            rows.push(detail_field(
+                &custom.name,
+                protected_value(shown, custom.value.clone()),
+                row().child(reveal_action(shown, "查看字段", "收起字段")),
+                move || st.copy(&copy),
+            ));
+        }
+        if !e.notes.is_empty() {
+            let copy = e.notes.clone();
+            rows.push(detail_field(
+                tr("备注"),
+                protected_value(show_notes, e.notes.clone()),
+                row().child(reveal_action(show_notes, "查看备注", "收起备注")),
+                move || st.copy(&copy),
+            ));
+        }
+        if !e.tags.is_empty() {
+            let copy = e.tags.clone();
+            rows.push(detail_field(
+                tr("标签"),
+                label(e.tags.clone(), 14., GREEN),
+                row(),
+                move || st.copy(&copy),
+            ));
+        }
+        if !rows.is_empty() {
+            let mut sheet = view()
+                .bg(CARD)
+                .border_1()
+                .border_color(LINE)
+                .rounded(px(12.))
+                .px_3();
+            for (i, field) in rows.into_iter().enumerate() {
+                if i > 0 {
+                    sheet = sheet.child(view().h(px(1.)).bg(LINE));
+                }
+                sheet = sheet.child(field);
+            }
+            content = content.child(sheet);
+        }
+        if let Some(r) = st.read(|s| s.data.risk(&e)) {
+            content = content.child(label(
+                format!(
+                    "{}   /   {}",
+                    if english() {
+                        "Password warning"
+                    } else {
+                        "密码提醒"
+                    },
+                    tr(r)
+                ),
+                13.,
+                ALERT,
+            ));
+        }
+        content = content.child(crate::transfer::entry_tools(st, &e));
     }
     let date = Local
         .timestamp_opt(e.updated, 0)
@@ -694,7 +773,7 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
             )
             .otherwise(move || row().child(action("永久删除", false, move || purge.set(true)))),
         );
-    } else {
+    } else if e.active() {
         content = content.child(row().child(action("移入回收站", false, move || {
             if st.mutate(|r| {
                 r.entries

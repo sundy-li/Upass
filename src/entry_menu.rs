@@ -17,6 +17,7 @@ enum Command {
     Trash,
     Archive,
     Tags,
+    Share,
     Category(Kind),
     Restore,
 }
@@ -41,11 +42,15 @@ fn run(st: Store, mode: Signal<Inspector>, id: u64, cmd: Command) {
     if item.trashed != matches!(cmd, Command::Restore) {
         return;
     }
+    if item.archived && !item.trashed && !matches!(cmd, Command::Archive) {
+        return;
+    }
     st.selected.set(Some(id));
     st.say("");
     match cmd {
         Command::Edit => mode.set(Inspector::Edit(Some(id))),
         Command::Tags => mode.set(Inspector::AddTags(id)),
+        Command::Share => mode.set(Inspector::Share(id)),
         Command::Duplicate => {
             let mut new_id = id;
             if st.mutate(|r| {
@@ -126,6 +131,8 @@ pub fn show(st: Store, mode: Signal<Inspector>, id: u64, event: &ContextMenuEven
     };
     let items = if item.trashed {
         vec![action("恢复条目", Command::Restore)]
+    } else if item.archived {
+        vec![action("取消归档", Command::Archive)]
     } else {
         vec![
             action("编辑", Command::Edit),
@@ -148,6 +155,7 @@ pub fn show(st: Store, mode: Signal<Inspector>, id: u64, event: &ContextMenuEven
                 Command::Archive,
             ),
             action("添加标签", Command::Tags),
+            action("加密分享", Command::Share),
             MenuItem::submenu(
                 tr("更改分类"),
                 Kind::OFFERED.map(|k| {
@@ -163,8 +171,41 @@ pub fn show(st: Store, mode: Signal<Inspector>, id: u64, event: &ContextMenuEven
 }
 pub fn tags_panel(st: Store, mode: Signal<Inspector>, id: u64) -> View {
     let value = signal(String::new());
+    let query = signal(String::new());
+    let checked = signal(Vec::<String>::new());
+    let available = st.read(|s| s.data.tag_counts());
+    let picker = dynamic(move || {
+        let q = query.get().to_lowercase();
+        let set = checked.get();
+        let mut v = row().flex_wrap();
+        for (tag, _) in available
+            .iter()
+            .filter(|(n, _)| n.to_lowercase().contains(&q))
+        {
+            let t = tag.clone();
+            let on = set.contains(tag);
+            v = v.child(action(
+                format!("{}{}", if on { "✓ " } else { "" }, tag),
+                on,
+                move || {
+                    checked.update(|s| {
+                        if let Some(i) = s.iter().position(|x| x == &t) {
+                            s.remove(i);
+                        } else {
+                            s.push(t.clone())
+                        }
+                    })
+                },
+            ));
+        }
+        v
+    });
     let save = move || {
-        let raw = value.get_untracked();
+        let raw = format!(
+            "{},{}",
+            checked.get_untracked().join(","),
+            value.get_untracked()
+        );
         if tag_names(&raw).next().is_none()
             || tag_names(&raw).any(|t| t.chars().count() > 64 || t.chars().any(char::is_control))
         {
@@ -197,6 +238,13 @@ pub fn tags_panel(st: Store, mode: Signal<Inspector>, id: u64) -> View {
             15.,
             MUTED,
         ))
+        .child(field("查找已有标签", query, false))
+        .child(
+            scroll()
+                .test_id("tag-options")
+                .max_h(px(140.))
+                .child(picker),
+        )
         .child(named(
             "标签",
             field("例如：工作, 个人", value, false)

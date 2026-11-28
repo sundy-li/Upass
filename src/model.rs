@@ -99,8 +99,38 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
     pub updated: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<OldPassword>,
+    #[serde(default)]
+    pub password_changed: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
+}
+#[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct OldPassword {
+    pub value: String,
+    pub replaced: i64,
+}
+#[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct Attachment {
+    pub name: String,
+    pub encoded: String,
 }
 impl Entry {
+    pub fn subtitle(&self) -> String {
+        if self.kind.credentials() {
+            if !self.account.trim().is_empty() {
+                return self.account.clone();
+            }
+            if let Some(host) = website(&self.extra)
+                .and_then(|u| url::Url::parse(&u).ok())
+                .and_then(|u| u.host_str().map(str::to_owned))
+            {
+                return host;
+            }
+        }
+        crate::i18n::tr(self.kind.label()).to_owned()
+    }
     pub fn blank(kind: Kind) -> Self {
         let mut e = Self::default();
         e.id = OsRng.r#gen();
@@ -157,6 +187,20 @@ impl Entry {
                 .any(|f| f.name.trim().is_empty() || f.name.len() > 256 || f.value.len() > 8192)
         {
             return Err("自定义字段最多 64 项，每项需有名称且值不得超过 8 KiB。");
+        }
+        if self.history.len() > 5 || self.history.iter().any(|p| p.value.len() > 8192) {
+            return Err("密码历史无效。");
+        }
+        if self.attachments.len() > 4
+            || self.attachments.iter().any(|a| {
+                !crate::transfer::safe_name(&a.name)
+                    || a.encoded.len() > 1_398_104
+                    || data_encoding::BASE64
+                        .decode(a.encoded.as_bytes())
+                        .map_or(true, |b| b.len() > 1_048_576)
+            })
+        {
+            return Err("附件无效（每项最多 4 个，每个 1 MiB）。");
         }
         if !self.otp.is_empty() {
             totp(&self.otp, 0)?;
@@ -222,13 +266,75 @@ impl Records {
         self.labels.push(name.to_owned());
         Ok(())
     }
+    pub fn change_tag(&mut self, from: &str, to: Option<&str>, merge: bool) -> Result<()> {
+        let key = from.to_lowercase();
+        let to = to.map(str::trim);
+        if let Some(name) = to {
+            let mut check = Records::default();
+            check.create_tag(name)?;
+            let exists = self
+                .tag_counts()
+                .iter()
+                .any(|(s, _)| s.to_lowercase() == name.to_lowercase());
+            if merge && (!exists || name.to_lowercase() == key) {
+                return Err("请选择已有的其他标签。");
+            }
+            if !merge && exists && name.to_lowercase() != key {
+                return Err("这个标签已经存在。");
+            }
+        }
+        self.labels.retain(|x| x.to_lowercase() != key);
+        if let Some(t) = to
+            && !self
+                .labels
+                .iter()
+                .any(|x| x.to_lowercase() == t.to_lowercase())
+        {
+            if self.labels.len() >= 1024 {
+                return Err("已达到 1024 个独立标签的上限。");
+            }
+            self.labels.push(t.to_owned());
+        }
+        for e in &mut self.entries {
+            if tag_names(&e.tags).any(|t| t.to_lowercase() == key) {
+                e.tags = join_tags(
+                    &tag_names(&e.tags)
+                        .filter_map(|s| if s.to_lowercase() == key { to } else { Some(s) })
+                        .collect::<Vec<_>>()
+                        .join(","),
+                );
+                e.validate()?;
+            }
+        }
+        Ok(())
+    }
     pub fn get(&self, id: u64) -> Option<&Entry> {
         self.entries.iter().find(|e| e.id == id)
     }
     pub fn put(&mut self, mut e: Entry) -> Result<()> {
         e.title = e.title.trim().to_string();
+        let now = Utc::now().timestamp();
+        if let Some(old) = self.get(e.id) {
+            e.history = old.history.clone();
+            e.password_changed = old.password_changed;
+            if e.kind.credentials() && old.kind.credentials() && old.secret != e.secret {
+                if !old.secret.is_empty() {
+                    e.history.insert(
+                        0,
+                        OldPassword {
+                            value: old.secret.clone(),
+                            replaced: now,
+                        },
+                    );
+                    e.history.truncate(5);
+                }
+                e.password_changed = now;
+            }
+        } else if e.kind.credentials() && !e.secret.is_empty() && e.password_changed == 0 {
+            e.password_changed = now;
+        }
         e.validate()?;
-        e.updated = Utc::now().timestamp();
+        e.updated = now;
         if let Some(old) = self.entries.iter_mut().find(|p| p.id == e.id) {
             *old = e;
         } else {
@@ -239,7 +345,11 @@ impl Records {
         }
         Ok(())
     }
+    #[cfg(test)]
     pub fn risk_ids(&self) -> std::collections::HashSet<u64> {
+        self.filtered_risks(0)
+    }
+    pub fn filtered_risks(&self, filter: u8) -> std::collections::HashSet<u64> {
         let mut counts = std::collections::HashMap::<&str, usize>::new();
         let logins = || {
             self.entries
@@ -250,7 +360,17 @@ impl Records {
             *counts.entry(e.secret.as_str()).or_default() += 1;
         }
         logins()
-            .filter(|e| e.secret.chars().count() < 12 || counts[e.secret.as_str()] > 1)
+            .filter(|e| {
+                let missing = e.secret.is_empty();
+                let short = !missing && e.secret.chars().count() < 12;
+                let reused = !missing && counts[e.secret.as_str()] > 1;
+                match filter {
+                    1 => reused,
+                    2 => short,
+                    3 => missing,
+                    _ => missing || short || reused,
+                }
+            })
             .map(|e| e.id)
             .collect()
     }

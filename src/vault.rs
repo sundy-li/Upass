@@ -1,4 +1,4 @@
-//! Version 1: magic (8) | salt (16) | nonce (12) | AES-GCM ciphertext + tag.
+//! Versions 1 (read) and 2 (read/write): magic (8) | salt (16) | nonce (12) | AES-GCM ciphertext + tag.
 //! The header is AAD. KDF parameters are fixed by the version, never read from disk.
 use crate::model::{Records, Result};
 use aes_gcm::{
@@ -18,7 +18,10 @@ use std::{
 use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
 
-const MAGIC: &[u8; 8] = b"UPASS\x01\r\n";
+const LEGACY: &[u8; 8] = b"UPASS\x01\r\n";
+const MAGIC: &[u8; 8] = b"UPASS\x02\r\n";
+const SHARE: &[u8; 8] = b"UPSHR\x01\r\n";
+mod exchange;
 const MAX: u64 = 16 * 1024 * 1024;
 const IO: &str = "无法读写保管库。请检查文件权限和剩余磁盘空间。";
 const AUTH: &str = "无法解锁：主密码不正确，或文件已损坏。";
@@ -39,13 +42,16 @@ fn derive(pass: &str, salt: &[u8]) -> Result<Key> {
     .map_err(|_| "密钥生成失败。")?;
     Ok(k)
 }
-fn seal(data: &Records, k: &Key, salt: &[u8]) -> Result<Vec<u8>> {
+fn seal(data: &Records, k: &Key, salt: &[u8; 16]) -> Result<Vec<u8>> {
+    seal_as(data, k, salt, MAGIC)
+}
+fn seal_as(data: &Records, k: &Key, salt: &[u8; 16], magic: &[u8; 8]) -> Result<Vec<u8>> {
     let plain = Zeroizing::new(serde_json::to_vec(data).map_err(|_| IO)?);
     if plain.len() as u64 + 52 > MAX {
         return Err("保管库超过 16 MiB 上限。");
     }
     let nonce = random::<12>();
-    let mut out = MAGIC.to_vec();
+    let mut out = magic.to_vec();
     out.extend(salt);
     out.extend(nonce);
     let cipher = Aes256Gcm::new_from_slice(k.as_ref()).unwrap();
@@ -62,11 +68,18 @@ fn seal(data: &Records, k: &Key, salt: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 fn open(bytes: &[u8], pass: &str) -> Result<(Records, Key, [u8; 16])> {
-    if bytes.len() < 52 || !bytes.starts_with(MAGIC) {
+    if bytes.len() < 52 || !(bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY)) {
         return Err("无法识别保管库格式，文件未被更改。");
     }
     let salt: [u8; 16] = bytes[8..24].try_into().unwrap();
     let k = derive(pass, &salt[..])?;
+    let data = decode(bytes, &k)?;
+    Ok((data, k, salt))
+}
+fn decode(bytes: &[u8], k: &Key) -> Result<Records> {
+    if bytes.len() < 52 {
+        return Err(AUTH);
+    }
     let cipher = Aes256Gcm::new_from_slice(k.as_ref()).unwrap();
     let plain = Zeroizing::new(
         cipher
@@ -89,7 +102,7 @@ fn open(bytes: &[u8], pass: &str) -> Result<(Records, Key, [u8; 16])> {
     {
         return Err("保管库内容不完整。");
     }
-    Ok((data, k, salt))
+    Ok(data)
 }
 fn read(path: &Path) -> Result<Vec<u8>> {
     let f = File::open(path).map_err(|_| IO)?;
@@ -103,7 +116,7 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     }
     Ok(b)
 }
-fn write(path: &Path, data: &[u8], new: bool) -> Result<()> {
+pub(crate) fn write(path: &Path, data: &[u8], new: bool) -> Result<()> {
     let dir = path.parent().ok_or(IO)?;
     let mut t = NamedTempFile::new_in(dir).map_err(|_| IO)?;
     t.write_all(data)
@@ -271,5 +284,33 @@ impl Disk {
         write(&self.path, &bytes, false)?;
         self.last = bytes;
         Ok(())
+    }
+}
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+    #[test]
+    fn reading_legacy_does_not_rewrite_until_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("personal.upass");
+        let pass = "example vault test";
+        let salt = random();
+        let key = derive(pass, &salt).unwrap();
+        let bytes = seal_as(&Records::demo(), &key, &salt, LEGACY).unwrap();
+        write(&path, &bytes, true).unwrap();
+        let mut s = Session::unlock(dir.path(), pass).unwrap();
+        assert_eq!(read(&path).unwrap(), bytes);
+        let count = s.data.entries.len();
+        s.transact(|_| Ok(())).unwrap();
+        assert!(read(&path).unwrap().starts_with(MAGIC));
+        drop(s);
+        assert_eq!(
+            Session::unlock(dir.path(), pass)
+                .unwrap()
+                .data
+                .entries
+                .len(),
+            count
+        );
     }
 }

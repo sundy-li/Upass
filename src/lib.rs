@@ -2,6 +2,8 @@ mod browser;
 mod editor;
 mod enpass_tags;
 mod entry_menu;
+#[cfg(test)]
+mod exchange_tests;
 mod extension;
 mod gate;
 mod i18n;
@@ -17,6 +19,7 @@ mod settings;
 mod state;
 #[cfg(test)]
 mod tests;
+mod transfer;
 mod ui;
 mod vault;
 use nsh_core::prelude::*;

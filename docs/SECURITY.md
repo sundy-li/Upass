@@ -2,10 +2,10 @@
 
 **这是开发验证版。** 目标是让未经授权的人即使拿到保管库文件，也无法直接读取其中的内容；不承诺在已经被控制或解锁的 Mac 上保护秘密。不要把本项目或依赖扫描的通过视为安全审计结论。
 
-## 磁盘格式 v1
+## 磁盘格式 v2（兼容读取 v1）
 
 ```
-8 bytes    magic + version: UPASS\x01\r\n
+8 bytes    magic + version: UPASS\x02\r\n
 16 bytes   random salt
 12 bytes   random nonce
 remaining  AES-256-GCM ciphertext with 16-byte authentication tag
@@ -27,10 +27,12 @@ remaining  AES-256-GCM ciphertext with 16-byte authentication tag
 
 ## 网络与迁移
 
-可选 Chrome 扩展仅在已解锁用户主动启用后开启本机回环 WebSocket；配对、加密协议、站点边界及已释放密码无法撤回等限制见 [扩展安全说明](../extension/README.md#本机连接与安全边界)。默认不开启监听。
+可选 Chrome 扩展仅在已解锁用户主动启用后开启本机回环 WebSocket；配对、加密协议与站点边界见 [扩展安全说明](../extension/README.md#本机连接与安全边界)。默认不开启监听。
 
-应用不需要远程服务端，没有同步、遥测、远程图标或联网密码检查。「打开网站」是用户主动交给系统浏览器的 HTTP(S) 导航；`otpauth://` 只解析，不打开。**发行包不是 App Sandbox 隔离的应用**，也未通过 App Store 审查或 Developer ID 公证。此处说的“离线”指程序行为，不是操作系统禁止网络访问。
+应用不需要服务端，不直接连接云服务，没有遥测、远程图标或联网密码检查；用户选择文件夹时，可由系统云盘客户端传输加密快照。「打开网站」是用户主动交给系统浏览器的 HTTP(S) 导航；`otpauth://` 只解析，不打开。**发行包不是 App Sandbox 隔离的应用**，也未通过 App Store 审查或 Developer ID 公证。此处说的“离线”指程序行为，不是操作系统禁止网络访问。
 
 Enpass 导入只读取用户选择的文件。预览和内容在内存中，确认后写入加密库；原始 JSON 仍是明文。建议先在新库导入、核对，再决定是否处理原始导出。将 TOTP 种子和密码放在同一库意味着失去该库会同时失去两个因素，请自行权衡。
+
+附件和密码历史均在认证密文内。离线分享使用独立的 `UPSHR` 格式标记、随机盐、独立口令和 nonce；不导出历史密码。同步仅与本地选定目录交换不可变密文，父版本与当前快照的 SHA-256 关联使用 HMAC-SHA256 校验。不做在线身份认证、远程撤权或多写者合并；不承诺云服务删除历史副本。过期、缺失和分叉可能导致拒绝同步。云盘可见快照数量、大小、时间；机器本地 `sync-state.json` 记录同步路径和上次版本摘要，不含口令。旧快照和独立分享文件不随当前库改密而重加密。
 
 相关实现：`src/vault.rs`、`src/model.rs`、`src/otp.rs`、`src/migration.rs`、`native/privacy.m`。

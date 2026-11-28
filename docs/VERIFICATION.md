@@ -1,13 +1,8 @@
-# macOS 验证记录 · 0.1.9
+# macOS 验证记录 · 0.2.0
 
-### 0.1.9 桌面端 + Chrome 完整包
+0.2.0 在隔离目录测试 v1 解锁和 v2 写入、导入快照与整库回退、逐条冲突策略、密码历史上限、审计过滤、标签管理、附件校验、分享文件鉴权与独立口令、同步快进与双端冲突拒绝。macOS 原生套件 8 条流程通过（另有 2 条亮暗截图流程），包含标签选择与管理、分享入口、归档/回收站禁用复制和编辑。文件交换的往返使用本地临时文件；未在两台物理设备或真实 iCloud/Dropbox 上验证到账时间，也未对系统文件面板做全流程自动化。延迟回调的会话/版本守卫有单测，不模拟真实系统锁屏。
 
-- Apple Silicon、macOS 26.6。`cargo test --locked --release`：23 项通过；另有 1 项专为 Chromium 联调启动的 fixture，不在单元测试中运行。`cargo fmt --all -- --check` 和 `cargo clippy --locked --all-targets -- -D warnings` 通过。
-- `qa/run-macos.sh`：7 项 AppKit 流程通过。在独立测试库启用配对、断开、重新启用、锁定，并在另一宿主解锁后重新取得监听端口。未读取系统剪贴板或用户真实库。
-- `qa/chrome-extension.py`：Chrome for Testing 的临时配置 + 本机 Rust bridge。仅预授予了合成 HTTPS 测试主机权限，不自动操作真实 Chrome 的安装或授权弹窗。测试了即时保存、一次性授权与取消、提交导航后保存并记住来源、动态表单自动填充、网页清空输入后的校验失败提示、拒绝跨源和 GET 表单、密码显隐、错误配对码，以及轮换密钥后旧弹窗拒绝访问并可重新配对。
-- 从 `dist/Upass-0.1.9-macOS-arm64.zip` 实际解压，核对扩展目录与源码一致，并使用解压出的扩展重复上述联调。ZIP 完整性、SHA-256、解压后的 `Upass.app` 严格签名校验通过。包内含无需编译的应用、扩展和中文快速开始说明。仅 ad-hoc 签名，未做公证或独立安全审计。
-
-### 既往版本记录
+Chrome 扩展可用 `uv run --with playwright python qa/chrome-extension.py` 联调。脚本使用临时 Chromium 配置、合成 HTTPS 页面和独立端口上的内存库，覆盖配对、按来源提交保存、填充、验证以及撤销授权。不会读取真实 Chrome 配置或保管库。
 
 0.1.8 原生流程覆盖右键非当前条目、编辑、创建副本、收藏、加标签、改分类、归档、取消归档和回收站恢复。
 
@@ -29,7 +24,7 @@
 
 | 检查 | 结果与范围 |
 |---|---|
-| Rust 测试 | `cargo test --locked --release`，17 项通过。覆盖加密往返、文件权限、错误密码、篡改/截断、并发打开、外部修改冲突、备份/恢复/轮换密钥、独立库、路径校验、Enpass 样本迁移和去重、生成器、搜索与风险检查、RFC 6238 测试向量及网址协议白名单。 |
+| Rust 测试 | `cargo test --locked --release`，28 项通过。覆盖加密往返、文件权限、错误密码、篡改/截断、并发打开、外部修改冲突、备份/恢复/轮换密钥、独立库、路径校验、Enpass 样本迁移和去重、生成器、搜索与风险检查、RFC 6238 测试向量及网址协议白名单。 |
 | macOS 原生界面 | `qa/run-macos.sh`，在 NSH 的 AppKit 测试宿主中使用后台测试窗口。真实临时库：创建 → 保存密码和自定义字段 → 锁定 → 新宿主拒绝错误密码 → 再次解锁、读回字段 → 创建独立库验证隔离。内存演示：搜索空结果 → 生成密码 → 保存/收藏 → 回收站/恢复 → 退出。没有使用用户的真实账号、密码或剪贴板。 |
 | 剪贴板与锁定策略 | `qa/privacy-test.m` 与发行版共享原生实现，用独立的临时 pasteboard 实测受控复制、保密类型、其他内容不误清、锁定时清除和真实 30 秒到期。闲置阈值和锁定标志测试通过。没有主动锁定整台 Mac、强制系统睡眠或更改系统安全设置来做测试。 |
 | 样式 | 使用同一 AppKit 测试宿主生成并查看欢迎页和三栏保管库的亮/暗截图，见本目录。检查了选中态、暗色图标对比度、字段掩码、布局和焦点样式。截图只含虚构演示数据。没有做完整 VoiceOver 审查。 |
@@ -46,8 +41,7 @@ clang -fobjc-arc -fblocks -framework AppKit qa/privacy-test.m -o /tmp/upass-priv
 /tmp/upass-privacy-test
 scripts/package-macos.sh
 codesign --verify --strict --verbose=2 dist/Upass.app
-(cd dist && shasum -a 256 -c Upass-0.1.9-macOS-arm64.zip.sha256)
-uv run --with playwright python qa/chrome-extension.py
+(cd dist && shasum -a 256 -c Upass-0.2.0-macOS-arm64.zip.sha256)
 ```
 
 `qa/run-macos.sh` 使用 `mktemp` 建立测试库。GUI 写盘前会等待界面确认「隔离测试目录」。临时根目录选项仅在调试构建编译，发行二进制忽略它。

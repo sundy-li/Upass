@@ -120,16 +120,24 @@ fn importer(st: Store) -> View {
     use migration::Policy;
     let preview = signal_with(None::<Rc<Import>>, SignalEquals::Never);
     let policy = signal(Policy::Merge);
+    let overrides = signal(std::collections::HashMap::<u64, Policy>::new());
+    let version = signal(0u64);
     let pick = move || {
+        let epoch = st.epoch.get_untracked();
         spawn(async move {
             let paths =
                 pick_paths(OpenDialog::files().filter(FileFilter::new("Enpass JSON", ["json"])))
                     .await;
+            if st.epoch.get_untracked() != epoch {
+                return;
+            }
             match paths {
                 Ok(Some(paths)) => {
                     if let Some(path) = paths.first() {
                         match st.read(|s| Some(migration::load(path, &s.data))) {
                             Some(Ok(i)) => {
+                                version.try_set(st.rev.get_untracked());
+                                overrides.try_set(Default::default());
                                 policy.try_set(Policy::Merge);
                                 preview.try_set(Some(Rc::new(i)));
                                 st.say("");
@@ -186,7 +194,10 @@ fn importer(st: Store) -> View {
                     } else {
                         tr(text).to_owned()
                     };
-                    buttons = buttons.child(action(text, selected == v, move || policy.set(v)));
+                    buttons = buttons.child(action(text, selected == v, move || {
+                        overrides.set(Default::default());
+                        policy.set(v)
+                    }));
                 }
                 info = info.child(buttons).child(label(
                     match selected {
@@ -204,17 +215,58 @@ fn importer(st: Store) -> View {
                     },
                 ));
             }
+            if n > 0 {
+                let choices = overrides.get();
+                let mut rows = view().gap_2();
+                for (id, title, accounts, fields) in st.read(|s| p.conflicts_for(&s.data)) {
+                    let effective = *choices.get(&id).unwrap_or(&selected);
+                    let mut options = row();
+                    for (opt, name) in [
+                        (Policy::Merge, "合并"),
+                        (Policy::Replace, "覆盖"),
+                        (Policy::Separate, "另存"),
+                    ] {
+                        options = options.child(action(name, effective == opt, move || {
+                            overrides.update(|m| {
+                                m.insert(id, opt);
+                            })
+                        }));
+                    }
+                    rows = rows
+                        .child(label(title, 14., INK))
+                        .child(label(accounts, 13., MUTED))
+                        .child(label(
+                            fields.into_iter().map(tr).collect::<Vec<_>>().join(" · "),
+                            12.,
+                            MUTED,
+                        ))
+                        .child(options);
+                }
+                info = info.child(scroll().max_h(px(220.)).child(rows));
+            }
             let mut actions = row().child(action("取消导入", false, move || preview.set(None)));
             if count > 0 || t > 0 {
                 actions = actions.child(action(
-                    if selected == Policy::Replace && n > 0 {
+                    if n > 0
+                        && (selected == Policy::Replace
+                            || overrides.with(|m| m.values().any(|v| *v == Policy::Replace)))
+                    {
                         "确认覆盖并导入"
                     } else {
                         "确认导入"
                     },
                     true,
                     move || {
-                        if st.mutate(|r| p.apply(r, selected)) {
+                        if version.get_untracked() != st.rev.get_untracked() {
+                            preview.set(None);
+                            st.say("保管库已变化，请重新预览导入。");
+                            return;
+                        }
+                        if st.change(|s| {
+                            s.import_transaction(|r| {
+                                p.apply_choices(r, selected, &overrides.get_untracked())
+                            })
+                        }) {
                             preview.set(None);
                             st.say(&if english() {
                                 format!("Imported {count} items.")
@@ -236,6 +288,7 @@ fn importer(st: Store) -> View {
     card().child(title("从 Enpass 迁移",17.)).child(label("支持 Enpass 6 明文 JSON。请在可信的本机目录中导出，导入后自行处理明文文件。Upass 不会更改原文件。",14.,MUTED)).child(footer)
 }
 fn backup(st: Store) {
+    let epoch = st.epoch.get_untracked();
     spawn(async move {
         let name = format!(
             "Upass-{}.upass",
@@ -243,7 +296,7 @@ fn backup(st: Store) {
         );
         match pick_save_path(SaveDialog::new().file_name(name)).await {
             Ok(Some(path)) => {
-                if st.change(|s| s.backup(&path)) {
+                if epoch == st.epoch.get_untracked() && st.change(|s| s.backup(&path)) {
                     st.say("加密备份已保存。");
                 }
             }
@@ -333,7 +386,8 @@ pub fn settings(st: Store) -> impl IntoElement {
         pane = pane
             .child(extension_settings(st))
             .child(b)
-            .child(importer(st));
+            .child(importer(st))
+            .child(crate::transfer::settings(st));
     }
     scroll()
         .flex_1()
