@@ -20,6 +20,19 @@ codesign --verify --strict --verbose=2 "$app"
 arch=$(uname -m)
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
 zip="Upass-$version-macOS-$arch.zip"
-ditto -c -k --keepParent "$app" "dist/$zip"
-(cd dist && shasum -a 256 "$zip" > "$zip.sha256")
+# Ship a standalone, movable folder. Never include runtime state, vault files,
+# the source tree or Rust tooling in the distribution.
+stage=$(mktemp -d "${TMPDIR:-/tmp}/upass-kit.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+kit="$stage/Upass-$version"
+mkdir -p "$kit/extension/icons"
+ditto "$app" "$kit/Upass.app"
+for file in manifest.json popup.html popup.css popup.js background.js bridge.js site.js forms.js README.md; do
+  install -m 644 "extension/$file" "$kit/extension/$file"
+done
+for size in 16 32 48 128; do install -m 644 "extension/icons/$size.png" "$kit/extension/icons/"; done
+install -m 644 docs/START-HERE.txt "$kit/先读我.txt"
+ditto -c -k --keepParent "$kit" "dist/$zip"
+unzip -tq "dist/$zip"
+(cd dist && shasum -a 256 "$zip" > "$zip.sha256" && shasum -a 256 -c "$zip.sha256")
 printf 'Ready: %s\n' "$app" "dist/$zip"

@@ -330,12 +330,47 @@ pub fn settings(st: Store) -> impl IntoElement {
         .child(security);
     if !demo {
         let b=card().child(title("加密备份",17.)).child(label("保存独立的加密快照。请使用新文件名，恢复时需要备份创建时的主密码。要并排验证备份，可在锁定页新建独立库，然后选「从备份恢复」。",14.,MUTED)).child(row().child(action("保存加密备份",false,move||backup(st))));
-        pane = pane.child(b).child(importer(st));
+        pane = pane
+            .child(extension_settings(st))
+            .child(b)
+            .child(importer(st));
     }
     scroll()
         .flex_1()
         .bg(PAPER)
         .child(view().p_6().items_center().child(pane))
+}
+fn extension_settings(st: Store) -> View {
+    card()
+        .child(title("Chrome 扩展", 17.))
+        .child(label(
+            "仅本次解锁有效。只把配对码粘贴到 Upass 扩展，不要粘贴到网页。",
+            14.,
+            MUTED,
+        ))
+        .child(dynamic(move || {
+            if st.bridge.with(Option::is_some) {
+                row()
+                    .child(action("复制配对码", true, move || {
+                        st.bridge.with_untracked(|b| {
+                            if let Some(b) = b {
+                                st.copy(&b.code());
+                            }
+                        });
+                    }))
+                    .child(action("断开扩展", false, move || {
+                        st.bridge.set(None);
+                        crate::privacy::clear();
+                    }))
+            } else {
+                row().child(action("启用本次配对", false, move || {
+                    match crate::extension::Bridge::start() {
+                        Ok(b) => st.bridge.set(Some(Rc::new(b))),
+                        Err(_) => st.say("无法启动本机连接，请检查端口 47631 是否被占用。"),
+                    }
+                }))
+            }
+        }))
 }
 pub fn rekey(st: Store) -> impl IntoElement {
     let old = signal(String::new());

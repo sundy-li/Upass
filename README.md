@@ -1,6 +1,6 @@
 # Upass · 私人保管库
 
-用 [longbridge/nsh](https://github.com/longbridge/nsh/tree/v0.5.1) 和 Rust 做的 macOS 本地密码管理器。窗口、输入、列表和按钮由 NSH 的 AppKit 后端渲染，不是网页壳。无需账户或服务端。当前是 **0.1.8 验证版**，不是 Enpass 官方客户端，也未做独立安全审计。请从演示库开始，不要把重要密码的唯一副本迁入此版本。
+用 [longbridge/nsh](https://github.com/longbridge/nsh/tree/v0.5.1) 和 Rust 做的 macOS 本地密码管理器。窗口、输入、列表和按钮由 NSH 的 AppKit 后端渲染，不是网页壳。无需账户或服务端。当前是 **0.1.9 验证版**，不是 Enpass 官方客户端，也未做独立安全审计。请从演示库开始，不要把重要密码的唯一副本迁入此版本。
 
 ![Upass 浅色演示库](docs/light-vault.png)
 
@@ -12,7 +12,7 @@
 open dist/Upass.app
 ```
 
-另有 `dist/Upass-0.1.8-macOS-arm64.zip` 和同名 `.sha256`。本包是 Apple Silicon 构建、ad-hoc 签名、未公证，不需要在机器上安装 Rust 或 nsh 才能运行。目标是 macOS 14+；实际测试环境见 [验证记录](docs/VERIFICATION.md)。没有修改系统 Gatekeeper 设置。
+完整包为 [`dist/Upass-0.1.9-macOS-arm64.zip`](dist/Upass-0.1.9-macOS-arm64.zip)，旁边有 `.sha256`。解压后是 `Upass.app`、可直接加载的 `extension/` 和「先读我.txt」，无需自己编译。本包是 Apple Silicon 构建、ad-hoc 签名、未公证，不需要在机器上安装 Rust 或 nsh 才能运行。目标是 macOS 14+；实际测试环境见 [验证记录](docs/VERIFICATION.md)。没有修改系统 Gatekeeper 设置。
 
 1. **不想输入真实密码**：点「体验演示库」。有登录、银行卡和笔记的虚构样本，可以自由编辑，退出即丢弃。
 2. **试自己的库**：设一个至少 12 个字符的主密码。点搜索框右侧的 **＋** 新建条目，点旁边的**铅笔**编辑选中条目；填写和保存都在第三栏完成。左栏的「标签」也有自己的 **＋**，用于新建标签。从标签视图新建条目会自动带上该标签；编辑时可用中文或英文逗号分隔多个标签。生成器生成的是草稿，保存后才替换旧密码。详情页左侧为字段名，右侧为内容；每行末尾的复制按钮仅复制该字段，无需先显示保密内容。
@@ -31,7 +31,9 @@ open dist/Upass.app
 | 加密备份 | 单库加密快照，使用 macOS 文件选择器。可在新库恢复，不覆盖已有库；修改主密码不影响旧备份。 |
 | Enpass 迁移 | 在解锁后的设置中选择 **Enpass 6 明文 JSON 导出**，先预览数量再确认；保留主要文本字段，额外文本字段作为自定义保密字段。不会直接读取 Enpass 自己的数据库。 |
 
-**尚不等同于 Enpass**：没有浏览器自动填充、Touch ID、云同步、附件、共享、密码历史、移动端和经过审计的生产发行流程。
+**Chrome 扩展（开发版）**：在已解锁保管库的设置中启用本次配对，浏览器即可按当前 HTTPS 来源保存、核对、显示和填充登录密码。安装、按站点授权与限制见 [extension/README.md](extension/README.md)。
+
+**尚不等同于 Enpass**：没有 Touch ID、云同步、附件、共享、密码历史、移动端和经过审计的生产发行流程。
 
 ### 备份与恢复演练
 

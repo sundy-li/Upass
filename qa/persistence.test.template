@@ -18,6 +18,13 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await app.press("保存条目");
   await app.waitFor("条目已保存。");
   expect(app.texts()).not.toContain("unit-dummy-value");
+  await app.press("保管库设置");
+  await app.press("启用本次配对");
+  await app.waitFor("复制配对码"); // Do not touch the system clipboard in QA.
+  await app.press("断开扩展");
+  await app.press("启用本次配对");
+  await app.waitFor("断开扩展");
+  await app.press("返回条目");
   await app.press("立即锁定");
   await app.waitFor("解锁保管库");
   expect(app.texts()).not.toContain("Persisted QA");
@@ -30,6 +37,12 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await again.type("输入主密码","local QA passphrase 01");
   await again.press("解锁保管库");
   await again.waitFor("Persisted QA");
+  await again.press("保管库设置");
+  await again.waitFor("启用本次配对");
+  await again.press("启用本次配对"); // Locking the first host must have released its listener.
+  await again.waitFor("断开扩展");
+  await again.press("断开扩展");
+  await again.press("返回条目");
   await again.press("显示");
   await again.waitFor("unit-dummy-value");
   await again.waitFor("Recovery PIN");

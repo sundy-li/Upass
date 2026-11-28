@@ -2,6 +2,7 @@ mod browser;
 mod editor;
 mod enpass_tags;
 mod entry_menu;
+mod extension;
 mod gate;
 mod i18n;
 #[cfg(test)]
@@ -35,6 +36,19 @@ pub fn App() -> impl IntoElement {
     set_interval(Duration::from_secs(1), move || {
         if privacy::expired() && st.session.with_untracked(Option::is_some) {
             st.lock();
+        }
+    });
+    set_interval(Duration::from_millis(150), move || {
+        if st.bridge.with_untracked(Option::is_some) {
+            if privacy::expired() {
+                st.lock();
+            } else {
+                st.bridge.with_untracked(|b| {
+                    if let Some(b) = b {
+                        b.poll(st);
+                    }
+                });
+            }
         }
     });
     let workspace = move || {

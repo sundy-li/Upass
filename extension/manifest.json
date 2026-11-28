@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Upass · 本机保管库",
+  "version": "0.1.12",
+  "icons": {"16":"icons/16.png", "32":"icons/32.png", "48":"icons/48.png", "128":"icons/128.png"},
+  "minimum_chrome_version": "123",
+  "description": "与已解锁的本机 Upass 配对，按 HTTPS 站点保存、校验和填充登录信息。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA7nxMMpIHvzi32yZYky0qXUnVPeRA7pzTCZBHQXEmWm2hAN8/VQaC1DtD2XOTuIkeXJ5xnK6shSyf946eNqouefnaPIH7T0dZHYusSDmr0SLLMICaLMvc84lUdXjcx1TnNk5sdR905TjucsHbMMACN4yzBEWfe0y+QPhC0iYe3r8IOpiobvd7Uc3nxcr7JM76V+6Bm4zeefuzuvQcEuJ2cJgCypg+O/GuDBg/lWkVTMZjFZ7iqJVvE/Hjd/aTM5KSHjOvoZcSRr09hDujhcMUxE1LWJ6DFB+83vIHImJnCOE5KOvZCwfrfNNSnEkFFJnmBPG4T9Oaih+5ZJ7v6PIftwIDAQAB",
+  "permissions": ["activeTab", "scripting", "storage", "webNavigation"],
+  "optional_host_permissions": ["https://*/*"],
+  "background": {"service_worker": "background.js", "type": "module"},
+  "action": {"default_popup": "popup.html", "default_title": "Upass · 当前站点"},
+  "content_security_policy": {"extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:47631; form-action 'none'; frame-ancestors 'none'"}
+}

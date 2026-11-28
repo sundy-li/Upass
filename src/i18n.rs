@@ -5,6 +5,16 @@ pub fn tr(s: &str) -> &str {
         return s;
     }
     match s {
+        "Chrome 扩展" => "Chrome extension",
+        "仅本次解锁有效。只把配对码粘贴到 Upass 扩展，不要粘贴到网页。" => {
+            "For this unlocked session only. Paste the pairing code into the Upass extension, never into a website."
+        }
+        "复制配对码" => "Copy pairing code",
+        "断开扩展" => "Disconnect extension",
+        "启用本次配对" => "Enable session pairing",
+        "无法启动本机连接，请检查端口 47631 是否被占用。" => {
+            "Could not start local pairing. Check whether port 47631 is in use."
+        }
         "界面设置" => "Appearance",
         "外观模式" => "Appearance mode",
         "浅色主题" => "Light theme",

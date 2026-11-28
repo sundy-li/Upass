@@ -1,4 +1,13 @@
-# macOS 验证记录 · 0.1.8
+# macOS 验证记录 · 0.1.9
+
+### 0.1.9 桌面端 + Chrome 完整包
+
+- Apple Silicon、macOS 26.6。`cargo test --locked --release`：23 项通过；另有 1 项专为 Chromium 联调启动的 fixture，不在单元测试中运行。`cargo fmt --all -- --check` 和 `cargo clippy --locked --all-targets -- -D warnings` 通过。
+- `qa/run-macos.sh`：7 项 AppKit 流程通过。在独立测试库启用配对、断开、重新启用、锁定，并在另一宿主解锁后重新取得监听端口。未读取系统剪贴板或用户真实库。
+- `qa/chrome-extension.py`：Chrome for Testing 的临时配置 + 本机 Rust bridge。仅预授予了合成 HTTPS 测试主机权限，不自动操作真实 Chrome 的安装或授权弹窗。测试了即时保存、一次性授权与取消、提交导航后保存并记住来源、动态表单自动填充、网页清空输入后的校验失败提示、拒绝跨源和 GET 表单、密码显隐、错误配对码，以及轮换密钥后旧弹窗拒绝访问并可重新配对。
+- 从 `dist/Upass-0.1.9-macOS-arm64.zip` 实际解压，核对扩展目录与源码一致，并使用解压出的扩展重复上述联调。ZIP 完整性、SHA-256、解压后的 `Upass.app` 严格签名校验通过。包内含无需编译的应用、扩展和中文快速开始说明。仅 ad-hoc 签名，未做公证或独立安全审计。
+
+### 既往版本记录
 
 0.1.8 原生流程覆盖右键非当前条目、编辑、创建副本、收藏、加标签、改分类、归档、取消归档和回收站恢复。
 
@@ -37,7 +46,8 @@ clang -fobjc-arc -fblocks -framework AppKit qa/privacy-test.m -o /tmp/upass-priv
 /tmp/upass-privacy-test
 scripts/package-macos.sh
 codesign --verify --strict --verbose=2 dist/Upass.app
-(cd dist && shasum -a 256 -c Upass-0.1.8-macOS-arm64.zip.sha256)
+(cd dist && shasum -a 256 -c Upass-0.1.9-macOS-arm64.zip.sha256)
+uv run --with playwright python qa/chrome-extension.py
 ```
 
 `qa/run-macos.sh` 使用 `mktemp` 建立测试库。GUI 写盘前会等待界面确认「隔离测试目录」。临时根目录选项仅在调试构建编译，发行二进制忽略它。

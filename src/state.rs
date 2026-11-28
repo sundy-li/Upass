@@ -47,6 +47,7 @@ pub struct Store {
     pub prefs: Signal<crate::preferences::Prefs>,
     pub vault_name: Signal<String>,
     pub session: Signal<Option<Rc<RefCell<Session>>>>,
+    pub bridge: Signal<Option<Rc<crate::extension::Bridge>>>,
     pub filter: Signal<Filter>,
     pub query: Signal<String>,
     pub selected: Signal<Option<u64>>,
@@ -66,6 +67,7 @@ impl Store {
             root: signal(root),
             vault_name: signal(crate::library::PERSONAL.to_owned()),
             session: signal_with(None, SignalEquals::Never),
+            bridge: signal_with(None, SignalEquals::Never),
             filter: signal(Filter::All),
             query: signal(String::new()),
             selected: signal(None),
@@ -91,6 +93,7 @@ impl Store {
         }
     }
     pub fn begin(self, s: Session) {
+        self.bridge.set(None);
         self.filter.set(Filter::All);
         self.query.set(String::new());
         self.selected.set(None);
@@ -100,6 +103,7 @@ impl Store {
         self.session.set(Some(Rc::new(RefCell::new(s))));
     }
     pub fn lock(self) {
+        self.bridge.set(None);
         privacy::clear();
         self.session.set(None);
         self.query.set(String::new());
