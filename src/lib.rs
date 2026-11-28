@@ -1,3 +1,4 @@
+mod biometry;
 mod browser;
 mod editor;
 mod enpass_tags;
@@ -17,8 +18,15 @@ mod onepux;
 mod otp;
 mod portability;
 mod preferences;
+#[cfg(target_os = "macos")]
 mod privacy;
+#[cfg(not(target_os = "macos"))]
+#[path = "privacy_portable.rs"]
+mod privacy;
+mod private_fs;
+#[cfg(target_os = "macos")]
 mod quick;
+#[cfg(target_os = "macos")]
 mod recorder;
 mod settings;
 mod ssh;
@@ -65,7 +73,17 @@ pub fn App() -> impl IntoElement {
             st.say(m);
         }
     });
+    #[cfg(target_os = "macos")]
     let quick = quick::setup(st);
+    #[cfg(not(target_os = "macos"))]
+    let quick = {
+        effect(move || {
+            if lifecycle() == nsh_core::platform::Lifecycle::Background {
+                st.lock();
+            }
+        });
+        view()
+    };
     let workspace = move || {
         on_key("mod+l", move |_| st.lock());
         view()
@@ -99,21 +117,26 @@ pub fn App() -> impl IntoElement {
                         12.,
                         ui::GREEN,
                     ))
-                    .child(ui::action(
+                    .child(when(
+                        || cfg!(target_os = "macos"),
                         move || {
-                            if st.hotkey_failed.get() {
-                                ui::tr("快速取用（快捷键不可用）").to_owned()
-                            } else {
-                                let h = st.prefs.get().hotkey;
-                                if h == hotkey::Hotkey::Off {
-                                    ui::tr("快速取用").into()
-                                } else {
-                                    format!("{} {}", ui::tr("快速取用"), h.label())
-                                }
-                            }
+                            ui::action(
+                                move || {
+                                    if st.hotkey_failed.get() {
+                                        ui::tr("快速取用（快捷键不可用）").to_owned()
+                                    } else {
+                                        let h = st.prefs.get().hotkey;
+                                        if h == hotkey::Hotkey::Off {
+                                            ui::tr("快速取用").into()
+                                        } else {
+                                            format!("{} {}", ui::tr("快速取用"), h.label())
+                                        }
+                                    }
+                                },
+                                false,
+                                move || st.quick.set(true),
+                            )
                         },
-                        false,
-                        move || st.quick.set(true),
                     )),
             )
     };

@@ -6,6 +6,22 @@ use std::{
 };
 pub const PERSONAL: &str = "私人保管库";
 pub fn validate(name: &str) -> Result<()> {
+    #[cfg(windows)]
+    if matches!(
+        name.to_ascii_uppercase().as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+    ) || ["COM", "LPT"].iter().any(|prefix| {
+        name.to_ascii_uppercase()
+            .strip_prefix(prefix)
+            .is_some_and(|s| {
+                matches!(
+                    s,
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+    }) {
+        return Err("此名称为系统保留名称。");
+    }
     if name.is_empty()
         || name.chars().count() > 32
         || !name

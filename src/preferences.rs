@@ -2,9 +2,8 @@
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, DirBuilder},
+    fs,
     io::{self, Write},
-    os::unix::fs::DirBuilderExt,
     path::Path,
 };
 
@@ -57,7 +56,7 @@ impl Prefs {
             .unwrap_or_default()
     }
     pub fn save(&self, root: &Path) -> io::Result<()> {
-        DirBuilder::new().recursive(true).mode(0o700).create(root)?;
+        crate::private_fs::dir().recursive(true).create(root)?;
         let mut file = tempfile::NamedTempFile::new_in(root)?;
         file.write_all(&serde_json::to_vec_pretty(self)?)?;
         file.as_file().sync_all()?;

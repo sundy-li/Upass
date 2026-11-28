@@ -37,7 +37,7 @@ fn appearance(st: Store) -> View {
     let line = || view().h(px(1.)).bg(LINE);
     card()
         .child(title("界面设置", 19.))
-        .child(label("这些设置应用于这台 Mac 上的所有保管库。", 13., MUTED))
+        .child(label("这些设置应用于这台设备上的所有保管库。", 13., MUTED))
         .child(line())
         .child(choices(
             st,
@@ -91,6 +91,11 @@ fn appearance(st: Store) -> View {
             |p, v| p.language = v,
         ))
 }
+#[cfg(not(target_os = "macos"))]
+fn shortcut_settings(_: Store) -> View {
+    view()
+}
+#[cfg(target_os = "macos")]
 fn shortcut_settings(st: Store) -> View {
     use crate::hotkey::Hotkey;
     let h = st.prefs.get_untracked().hotkey;
@@ -409,15 +414,17 @@ pub fn settings(st: Store) -> impl IntoElement {
             .child(title(st.vault_name.get_untracked(), 19.))
             .child(
                 row()
-                    .child(action("在访达中显示文件", false, move || {
-                        if let Some(path) = path.clone() {
-                            spawn(async move {
-                                if reveal_path(path).await.is_err() {
-                                    st.say("访达未能打开保管库目录。");
-                                }
-                            });
-                        }
-                    }))
+                    .when(cfg!(target_os = "macos"), |v| {
+                        v.child(action("在访达中显示文件", false, move || {
+                            if let Some(path) = path.clone() {
+                                spawn(async move {
+                                    if reveal_path(path).await.is_err() {
+                                        st.say("访达未能打开保管库目录。");
+                                    }
+                                });
+                            }
+                        }))
+                    })
                     .child(action("更改主密码", false, move || {
                         st.say("");
                         st.page.set(Page::Rekey)
@@ -432,18 +439,60 @@ pub fn settings(st: Store) -> impl IntoElement {
         13.,
         GREEN,
     ));
-    let security = card()
+    let mut security = card()
         .child(title("隐私与锁定", 17.))
         .child(label(
-            "5 分钟未在 Upass 操作后自动锁定。休眠或锁屏也会触发锁定。锁定会丢弃未保存的草稿。",
+            if cfg!(target_os = "macos") {
+                "5 分钟未在 Upass 操作后自动锁定。休眠或锁屏也会触发锁定。锁定会丢弃未保存的草稿。"
+            } else {
+                "切入后台或解锁满 5 分钟时自动锁定。"
+            },
             14.,
             MUTED,
         ))
         .child(label(
-            "使用复制按钮时，内容 30 秒后清除，不会清除随后复制的其他内容。",
+            if cfg!(target_os = "macos") {
+                "使用复制按钮时，内容 30 秒后清除，不会清除随后复制的其他内容。"
+            } else {
+                "此平台暂未启用安全剪贴板。"
+            },
             14.,
             MUTED,
         ));
+    if !demo && cfg!(any(target_vendor = "apple", target_os = "android")) {
+        let enabled = signal(
+            st.root
+                .get_untracked()
+                .ok()
+                .and_then(|r| crate::library::path(&r, &st.vault_name.get_untracked()).ok())
+                .is_some_and(|dir| crate::vault::enrolled(&dir)),
+        );
+        security = security.child(dynamic(move || {
+            if enabled.get() {
+                return view().child(action("停用生物验证", false, move || {
+                    if st.change(|s| s.disable_biometry()) {
+                        enabled.set(false);
+                        st.say("");
+                    }
+                }));
+            }
+            if !crate::biometry::available() {
+                return view().child(label("设备未配置可用的生物验证。", 13., MUTED));
+            }
+            let confirm = signal(String::new());
+            view()
+                .gap_2()
+                .child(named("主密码", field("输入主密码", confirm, true)))
+                .child(action("启用本库生物验证", false, move || {
+                    let pass = zeroize::Zeroizing::new(confirm.get_untracked());
+                    confirm.set(String::new());
+                    if st.change(|s| s.enable_biometry(&pass)) {
+                        enabled.set(true);
+                        st.say("");
+                    }
+                }))
+        }));
+    }
     let mut pane = view()
         .w_full()
         .max_w(px(650.))
@@ -469,7 +518,9 @@ pub fn settings(st: Store) -> impl IntoElement {
     if !demo {
         let b=card().child(title("加密备份",17.)).child(label("保存独立的加密快照。请使用新文件名，恢复时需要备份创建时的主密码。要并排验证备份，可在锁定页新建独立库，然后选「从备份恢复」。",14.,MUTED)).child(row().child(action("保存加密备份",false,move||backup(st))));
         pane = pane
-            .child(extension_settings(st))
+            .when(!cfg!(any(target_os = "ios", target_os = "android")), |v| {
+                v.child(extension_settings(st))
+            })
             .child(b)
             .child(crate::portability::tools(st))
             .child(importer(st))

@@ -9,6 +9,16 @@ use std::time::Duration;
 
 pub fn browse(st: Store) -> impl IntoElement {
     let mode = signal(Inspector::Detail);
+    const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android"));
+    // On a phone only one of the three desktop panes occupies the viewport.
+    let pane = signal(1u8); // filters, list, detail
+    if MOBILE {
+        effect(move || {
+            if mode.get() != Inspector::Detail {
+                pane.set(2);
+            }
+        });
+    }
     provide_context(mode);
     let new_entry = move || {
         if mode.get_untracked() == Inspector::Edit(None) {
@@ -46,7 +56,8 @@ pub fn browse(st: Store) -> impl IntoElement {
         .pr_3()
         .child(
             row()
-                .w(px(INDEX_W))
+                .when(!MOBILE, |v| v.w(px(INDEX_W)))
+                .when(MOBILE, |v| v.flex_1())
                 .px_3()
                 .child(
                     field("搜索名称、账号、标签", st.query, false)
@@ -117,6 +128,7 @@ pub fn browse(st: Store) -> impl IntoElement {
         navigate(mode, move || {
             mode.set(Inspector::Detail);
             st.pick(f);
+            pane.set(1);
         })
     };
     let filter_row = move |f: Filter| {
@@ -240,6 +252,7 @@ pub fn browse(st: Store) -> impl IntoElement {
                         let dest = id.get_untracked();
                         navigate(mode, move || {
                             st.selected.set(dest);
+                            pane.set(2);
                             mode.set(Inspector::Detail);
                             st.say("");
                         });
@@ -375,6 +388,40 @@ pub fn browse(st: Store) -> impl IntoElement {
             }
         }
     });
+    if MOBILE {
+        let mut tabs = row();
+        for (n, name) in [(0, "分类"), (1, "条目"), (2, "详情")] {
+            tabs = tabs.child(action(name, false, move || {
+                if pane.get_untracked() != n {
+                    navigate(mode, move || {
+                        mode.set(Inspector::Detail);
+                        pane.set(n);
+                    });
+                }
+            }));
+        }
+        return view()
+            .flex_1()
+            .child(toolbar)
+            .child(tabs)
+            .child(
+                rail.w_full()
+                    .flex_1()
+                    .style_when(move || pane.get() != 0, |s| s.hidden()),
+            )
+            .child(
+                index
+                    .w_full()
+                    .flex_1()
+                    .style_when(move || pane.get() != 1, |s| s.hidden()),
+            )
+            .child(
+                view()
+                    .flex_1()
+                    .style_when(move || pane.get() != 2, |s| s.hidden())
+                    .child(inspector),
+            );
+    }
     view().flex_1().flex_row().child(rail).child(
         view().flex_1().child(toolbar).child(
             view()

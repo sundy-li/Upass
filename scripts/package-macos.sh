@@ -32,7 +32,11 @@ for file in manifest.json popup.html popup.css popup.js background.js bridge.js 
 done
 for size in 16 32 48 128; do install -m 644 "extension/icons/$size.png" "$kit/extension/icons/"; done
 install -m 644 docs/START-HERE.txt "$kit/先读我.txt"
+install -m 644 docs/START-HERE.en.txt "$kit/START-HERE.en.txt"
 ditto -c -k --keepParent "$kit" "dist/$zip"
 unzip -tq "dist/$zip"
 (cd dist && shasum -a 256 "$zip" > "$zip.sha256" && shasum -a 256 -c "$zip.sha256")
-printf 'Ready: %s\n' "$app" "dist/$zip"
+# Fixed delivery folder, preserving browser-managed files in extension/.
+ditto "$kit" dist/Upass-0.1.9
+codesign --verify --strict dist/Upass-0.1.9/Upass.app
+printf 'Ready: %s\n' dist/Upass-0.1.9/Upass.app "dist/$zip"

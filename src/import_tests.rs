@@ -117,8 +117,11 @@ fn vault_names_confined_and_independent() {
     drop(Session::create(&other, "test-only phrase").unwrap());
     assert_eq!(library::names(d.path()), ["私人保管库", "工作"]);
     assert!(!crate::vault::exists(d.path()));
-    std::os::unix::fs::symlink(d.path(), d.path().join("vaults/link")).unwrap();
-    assert!(library::path(d.path(), "link").is_err());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(d.path(), d.path().join("vaults/link")).unwrap();
+        assert!(library::path(d.path(), "link").is_err());
+    }
 }
 #[test]
 fn uri_otp_vectors_and_parameters() {

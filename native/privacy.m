@@ -28,6 +28,8 @@ void up_quick_return(void) {
 }
 static NSInteger owned = -1;
 static _Atomic(bool) mustLock = false;
+static _Atomic(unsigned long long) lockGeneration = 0;
+unsigned long long up_lock_generation(void) { return atomic_load(&lockGeneration); }
 static _Atomic(unsigned long long) lastInput = 0;
 static unsigned long long nowSeconds(void) {
   return (unsigned long long)NSProcessInfo.processInfo.systemUptime;
@@ -61,6 +63,7 @@ void up_privacy_start(void) {
                                        return e;
                                      }];
     void (^lock)(NSNotification *) = ^(NSNotification *__unused n) {
+      atomic_fetch_add(&lockGeneration, 1);
       atomic_store(&mustLock, true);
       clearOwned();
     };

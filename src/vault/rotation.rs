@@ -25,8 +25,7 @@ impl Session {
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let p = d.path.with_file_name("automatic-backups");
-                DirBuilder::new()
-                    .mode(0o700)
+                crate::private_fs::dir()
                     .recursive(true)
                     .create(&p)
                     .map_err(|_| ERROR)?;
@@ -44,10 +43,7 @@ impl Session {
             .canonicalize()
             .map_err(|_| ERROR)?
             .join(format!("Upass-backups-{:016x}", rand::random::<u64>()));
-        DirBuilder::new()
-            .mode(0o700)
-            .create(&p)
-            .map_err(|_| ERROR)?;
+        crate::private_fs::dir().create(&p).map_err(|_| ERROR)?;
         rotate(&p, &d.last, Utc::now().date_naive())?;
         write(
             &d.path.with_file_name("backup-location.json"),
