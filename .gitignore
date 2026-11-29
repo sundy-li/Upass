@@ -7,3 +7,8 @@
 # Never check personal vaults, plaintext exports, or local runtime state into git.
 *.upass
 vault.lock
+.wrangler/
+node_modules/
+.env
+.env.*
+.dev.vars*

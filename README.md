@@ -1,5 +1,7 @@
 # Upass · 私人保管库
 
+[产品官网与界面截图](https://upass-vault.pages.dev/) · [下载 macOS 验证版](https://github.com/sundy-li/Upass/releases/tag/v0.4.0) · [安全设计](docs/SECURITY.md) · [网站发布手册](docs/PAGES.md)
+
 **简体中文** · [English](README.en.md)
 
 用 [longbridge/nsh](https://github.com/longbridge/nsh/tree/v0.5.1) 和 Rust 做的本地密码管理器，支持 macOS、Windows、Android 和 iOS 原生构建。无需账户或服务端。当前是 **0.4.0 验证版**，不是 Enpass 官方客户端，也未做独立安全审计。请从演示库开始，不要把重要密码的唯一副本迁入此版本。
