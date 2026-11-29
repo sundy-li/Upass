@@ -3,10 +3,9 @@ use crate::{
     state::{Page, Store},
     ui::*,
 };
-use nsh_core::{
-    file_dialog::{FileFilter, OpenDialog, SaveDialog},
-    prelude::*,
-};
+#[cfg(not(target_os = "android"))]
+use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
+use nsh_core::prelude::*;
 use std::rc::Rc;
 fn choices<T: Copy + Eq + 'static>(
     st: Store,
@@ -205,12 +204,30 @@ pub fn locked_settings(st: Store) -> impl IntoElement {
         ),
     )
 }
-fn importer(st: Store) -> View {
+pub(crate) fn importer(st: Store) -> View {
     use migration::Policy;
     let preview = signal_with(None::<Rc<Import>>, SignalEquals::Never);
     let policy = signal(Policy::Merge);
     let overrides = signal(std::collections::HashMap::<u64, Policy>::new());
     let version = signal(0u64);
+    #[cfg(target_os = "android")]
+    let pick = move || {
+        crate::portability::android_import(st, 1, move |bytes| {
+            if let Some(result) = st.read(|s| Some(migration::parse(bytes, &s.data))) {
+                match result {
+                    Ok(i) => {
+                        version.try_set(st.rev.get_untracked());
+                        overrides.try_set(Default::default());
+                        policy.try_set(Policy::Merge);
+                        preview.try_set(Some(Rc::new(i)));
+                        st.say("");
+                    }
+                    Err(m) => st.say(m),
+                }
+            }
+        })
+    };
+    #[cfg(not(target_os = "android"))]
     let pick = move || {
         let epoch = st.epoch.get_untracked();
         spawn(async move {
@@ -376,7 +393,8 @@ fn importer(st: Store) -> View {
     });
     card().child(title("从 Enpass 迁移",17.)).child(label("支持 Enpass 6 明文 JSON。请在可信的本机目录中导出，导入后自行处理明文文件。Upass 不会更改原文件。",14.,MUTED)).child(footer)
 }
-fn backup(st: Store) {
+#[cfg(not(target_os = "android"))]
+pub(crate) fn backup(st: Store) {
     let epoch = st.epoch.get_untracked();
     spawn(async move {
         let name = format!(
@@ -566,23 +584,24 @@ pub fn settings(st: Store) -> impl IntoElement {
                 })),
         );
     }
+    #[cfg(not(target_os = "macos"))]
     if !demo {
-        let b=card().child(title("加密备份",17.)).child(label("保存独立的加密快照。请使用新文件名，恢复时需要备份创建时的主密码。要并排验证备份，可在锁定页新建独立库，然后选「从备份恢复」。",14.,MUTED)).child(row().child(action("保存加密备份",false,move||backup(st))));
         pane = pane
             .when(!cfg!(any(target_os = "ios", target_os = "android")), |v| {
                 v.child(extension_settings(st))
             })
-            .child(b)
-            .child(crate::portability::tools(st))
-            .child(importer(st))
-            .child(crate::transfer::settings(st));
+            .child(crate::portability::rotation(st))
+            .child(crate::hosted_sync::tools(st))
+            .child(crate::transfer::import_recovery(st))
+            .child(crate::transfer::folder_sync(st))
+            .child(crate::transfer::receive_share(st));
     }
     scroll()
         .flex_1()
         .bg(PAPER)
         .child(view().p_6().items_center().child(pane))
 }
-fn extension_settings(st: Store) -> View {
+pub(crate) fn extension_settings(st: Store) -> View {
     card()
         .child(title("Chrome 扩展", 17.))
         .child(label(

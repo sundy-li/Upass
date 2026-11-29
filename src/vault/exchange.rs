@@ -230,7 +230,7 @@ impl Session {
     }
 }
 impl Disk {
-    fn authenticate(&self, b: &[u8]) -> Result<Records> {
+    pub(super) fn authenticate(&self, b: &[u8]) -> Result<Records> {
         if b.len() < 52 || !(b.starts_with(MAGIC) || b.starts_with(LEGACY)) || b[8..24] != self.salt
         {
             return Err("快照与当前密钥不符。请使用原主密码恢复到独立库。");

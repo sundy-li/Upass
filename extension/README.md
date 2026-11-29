@@ -2,7 +2,7 @@
 
 1. 解压完整包，在 Apple Silicon Mac 上打开随包提供的 `Upass.app`。无需安装 Rust；开发者也可在仓库根目录 `cargo run --locked`。0.1.8 及更早的桌面端不含连接服务。
 2. Chrome 123+ 打开 `chrome://extensions`，启用开发者模式，选择「加载已解压的扩展程序」，选中本 `extension/` 目录。无需 npm、证书或 Native Messaging Host。
-3. 解锁真实保管库，进入「保管库设置 → Chrome 扩展 → 启用本次配对 → 复制配对码」。在普通窗口打开 HTTPS 登录页，从 Chrome 工具栏打开 **Upass** 并粘贴配对码。不要在网页输入配对码或主密码。
+3. 解锁真实保管库，在 macOS 打开「工具 → 扩展配对…」（Windows 打开「保管库设置 → Chrome 扩展」），点「启用本次配对」，再点「复制配对码」。在普通窗口打开 HTTPS 登录页，从 Chrome 工具栏打开 **Upass** 并粘贴配对码。不要在网页输入配对码或主密码。
 
 ### 日常使用
 

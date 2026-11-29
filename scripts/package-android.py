@@ -25,7 +25,8 @@ def main():
     signing.add_argument('--keystore', type=Path)
     parser.add_argument('--key-alias')
     args = parser.parse_args()
-    if args.keystore and not (args.key_alias and os.getenv('NSH_KEYSTORE_PASSWORD')):
+    password = os.environ.pop('NSH_KEYSTORE_PASSWORD', None)
+    if args.keystore and not (args.key_alias and password):
         parser.error('Release signing requires --key-alias and NSH_KEYSTORE_PASSWORD.')
     sdk = Path(os.getenv('ANDROID_HOME') or os.environ['ANDROID_SDK_ROOT'])
     tools = sdk / 'build-tools' / os.getenv('ANDROID_BUILD_TOOLS', '35.0.0')
@@ -56,9 +57,9 @@ def main():
             apk.write(dex/'classes.dex', 'classes2.dex')
         final = t/name
         run(tools/'zipalign', '-P', '16', '-f', '4', unsigned, final)
-        run(tools/'apksigner', 'sign', '--ks', args.keystore or Path.home()/'.android/debug.keystore',
-            '--ks-key-alias', args.key_alias or 'androiddebugkey', '--ks-pass',
-            'pass:android' if args.debug else 'env:NSH_KEYSTORE_PASSWORD', final)
+        subprocess.run([tools/'apksigner', 'sign', '--ks', args.keystore or Path.home()/'.android/debug.keystore',
+                        '--ks-key-alias', args.key_alias or 'androiddebugkey', '--ks-pass', 'stdin', final],
+                       input=('android' if args.debug else password) + '\n', text=True, check=True)
         run(tools/'apksigner', 'verify', '--verbose', final)
         run(tools/'zipalign', '-c', '-P', '16', '4', final)
         final.replace(out/name)

@@ -2,6 +2,14 @@
 default:
     @just --list
 
+# Exercise the sync server's authorization, transactions and retention.
+sync-test:
+    python3 -m unittest discover -s server -v
+
+# Test two native clients against a temporary loopback HTTPS server.
+sync-e2e:
+    python3 qa/hosted-sync.py
+
 # Check formatting, lint and run the desktop unit tests.
 check:
     cargo fmt --all -- --check
@@ -38,6 +46,11 @@ package-ios:
 package-android:
     rustup target add aarch64-linux-android
     python3 scripts/package-android.py --debug
+
+# Build a release-signed APK locally (set NSH_KEYSTORE_PASSWORD before invoking).
+package-android-release keystore alias="upass-release":
+    rustup target add aarch64-linux-android
+    python3 scripts/package-android.py --keystore {{quote(keystore)}} --key-alias {{quote(alias)}}
 
 # Check an existing package: macos, windows, ios or android.
 verify target:

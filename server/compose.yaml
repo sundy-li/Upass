@@ -1,0 +1,16 @@
+services:
+  sync:
+    build: .
+    restart: unless-stopped
+    volumes: ["vaults:/data"]
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SYNC_DOMAIN: ${SYNC_DOMAIN:?Set the public DNS name for this server}
+    ports: ["443:443", "80:80"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certs:/data", "caddy-config:/config"]
+volumes:
+  vaults:
+  certs:
+  caddy-config:

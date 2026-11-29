@@ -44,6 +44,10 @@ pub fn tr(s: &str) -> &str {
         "将手指放在触控 ID 上解锁，也可以输入主密码。" => {
             "Rest your finger on Touch ID to unlock, or enter your master password."
         }
+        "始终优先使用生物验证" => "Always try biometrics first",
+        "下次解锁时自动验证；取消后可输入主密码。" => {
+            "Try automatically on the next unlock. Cancel to enter your master password."
+        }
         "使用生物验证解锁" => "Unlock with biometrics",
         "启用本库生物验证" => "Enable biometrics for this vault",
         "停用生物验证" => "Disable biometrics",
@@ -184,6 +188,32 @@ pub fn tr(s: &str) -> &str {
         "编辑条目" => "Edit item",
         "放弃修改" => "Discard",
         "保存条目" => "Save item",
+        "文件" => "File",
+        "视图" => "View",
+        "工具" => "Tools",
+        "备份与恢复" => "Backup and recovery",
+        "保管库同步" => "Vault sync",
+        "扩展配对" => "Extension pairing",
+        "导入…" => "Import…",
+        "导出…" => "Export…",
+        "窗口" => "Window",
+        "菜单" => "Menu",
+        "导入 / 导出" => "Import / Export",
+        "选择导入来源" => "Choose an import source",
+        "导入" => "Import",
+        "导出" => "Export",
+        "系统选完文件后，如已锁定请重新解锁，再点预览或保存。" => {
+            "After choosing a file, unlock again if prompted, then select Preview or Save."
+        }
+        "恢复时需要备份创建时的主密码。" => {
+            "Restore with the master password used when the backup was created."
+        }
+        "无法写入所选文件。" => "Could not write the selected file.",
+        "无法读取所选文件。" => "Could not read the selected file.",
+        "搜索当前列表" => "Search this list",
+        "清除搜索" => "Clear search",
+        "暂无条目" => "No items yet",
+        "切换分类或添加条目。" => "Choose another category or add an item.",
         "返回条目" => "Back to items",
         "返回" => "Back",
         "收藏" => "Favorite",

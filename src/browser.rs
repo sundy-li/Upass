@@ -8,7 +8,8 @@ use nsh_core::prelude::*;
 use std::time::Duration;
 
 pub fn browse(st: Store) -> impl IntoElement {
-    let mode = signal(Inspector::Detail);
+    let mode = st.inspector;
+    mode.set(Inspector::Detail);
     const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android"));
     // On a phone only one of the three desktop panes occupies the viewport.
     let pane = signal(1u8); // filters, list, detail
@@ -37,6 +38,7 @@ pub fn browse(st: Store) -> impl IntoElement {
     crate::entry_menu::shortcuts(st, mode, move || current.get_untracked());
     let search = element_ref();
     on_key("mod+f", move |_| search.focus());
+    #[cfg(not(target_os = "macos"))]
     on_key("mod+n", move |_| new_entry());
     let open_settings = move || {
         navigate(mode, move || {
@@ -46,7 +48,14 @@ pub fn browse(st: Store) -> impl IntoElement {
     };
     on_key("mod+,", move |_| open_settings());
     let demo = st.read(|s| s.is_demo());
+    let open_exchange = move || {
+        navigate(mode, move || {
+            st.say("");
+            st.page.set(Page::Import);
+        })
+    };
     const INDEX_W: f32 = 245.;
+    #[cfg(not(target_os = "android"))]
     let toolbar = row()
         .h(px(54.))
         .flex_none()
@@ -90,7 +99,7 @@ pub fn browse(st: Store) -> impl IntoElement {
                 }
             })
         }))
-        .child(view().flex_1())
+        .when(!cfg!(target_os = "android"), |v| v.child(view().flex_1()))
         .child(icon_action(
             if demo { "退出演示" } else { "立即锁定" },
             "lock",
@@ -98,6 +107,15 @@ pub fn browse(st: Store) -> impl IntoElement {
             false,
             move || st.lock(),
         ))
+        .when(!demo && !cfg!(target_os = "macos"), |v| {
+            v.child(icon_action(
+                "导入 / 导出",
+                "exchange",
+                false,
+                false,
+                open_exchange,
+            ))
+        })
         .child(icon_action(
             "保管库设置",
             "settings",
@@ -318,6 +336,58 @@ pub fn browse(st: Store) -> impl IntoElement {
                     MUTED,
                 )),
         )
+        .when(cfg!(target_os = "android"), |v| {
+            v.child(
+                row()
+                    .gap_1()
+                    .child(
+                        field("搜索名称、账号、标签", st.query, false)
+                            .placeholder(tr("搜索当前列表"))
+                            .h(px(48.))
+                            .flex_1()
+                            .element_ref(&search),
+                    )
+                    .child(when(
+                        move || !st.query.get().is_empty(),
+                        move || {
+                            icon_action("清除搜索", "close", false, false, move || {
+                                st.query.set(String::new())
+                            })
+                        },
+                    )),
+            )
+            .child(when(
+                move || ids.with(Vec::is_empty),
+                move || {
+                    view()
+                        .gap_2()
+                        .p_3()
+                        .child(title(
+                            move || {
+                                tr(if st.query.get().is_empty() {
+                                    "暂无条目"
+                                } else {
+                                    "没有匹配的条目"
+                                })
+                                .to_owned()
+                            },
+                            17.,
+                        ))
+                        .child(label(
+                            move || {
+                                tr(if st.query.get().is_empty() {
+                                    "切换分类或添加条目。"
+                                } else {
+                                    "试试名称、标签或用户名中的其他关键词。"
+                                })
+                                .to_owned()
+                            },
+                            14.,
+                            MUTED,
+                        ))
+                },
+            ))
+        })
         .child(when(
             move || st.filter.get() == Filter::Risk,
             move || {
@@ -388,49 +458,288 @@ pub fn browse(st: Store) -> impl IntoElement {
             }
         }
     });
-    if MOBILE {
-        let mut tabs = row();
-        for (n, name) in [(0, "分类"), (1, "条目"), (2, "详情")] {
-            tabs = tabs.child(action(name, false, move || {
-                if pane.get_untracked() != n {
-                    navigate(mode, move || {
-                        mode.set(Inspector::Detail);
-                        pane.set(n);
-                    });
+    #[cfg(target_os = "android")]
+    {
+        // The parent already excludes system bars and cutouts. Keep all panes mounted:
+        // rotating a device or resizing a split window must not discard an open draft.
+        let columns = signal(1u8);
+        let show_menu = signal(false);
+        let back = move || {
+            navigate(mode, move || {
+                mode.set(Inspector::Detail);
+                pane.set(1);
+                st.say("");
+            })
+        };
+        let can_back = move || {
+            mode.get() != Inspector::Detail
+                || (columns.get() < 3 && pane.get() == 0)
+                || (columns.get() == 1 && pane.get() == 2)
+        };
+        on_back_press(move || {
+            if show_menu.get_untracked() {
+                show_menu.set(false);
+                return true;
+            }
+            if can_back() {
+                back();
+                true
+            } else {
+                false
+            }
+        });
+        let toolbar = row()
+            .h(px(60.))
+            .flex_none()
+            .px_3()
+            .bg(PAPER)
+            .child(dynamic(move || {
+                if can_back() {
+                    icon_action("返回条目", "back", false, false, back).into_element()
+                } else {
+                    mark(28.).into_element()
                 }
-            }));
+            }))
+            .child(
+                title(
+                    move || {
+                        if demo {
+                            tr("演示库").to_owned()
+                        } else {
+                            st.vault_name.get()
+                        }
+                    },
+                    19.,
+                )
+                .flex_1()
+                .number_of_lines(1),
+            )
+            .child(dynamic(move || {
+                let id = current.get();
+                if mode.get() != Inspector::Detail {
+                    return view().into_element();
+                }
+                if columns.get() == 1 && pane.get() == 2 {
+                    return icon_action(
+                        "编辑条目",
+                        "edit",
+                        false,
+                        id.is_none() || matches!(st.filter.get(), Filter::Trash | Filter::Archive),
+                        move || {
+                            if let Some(i) = id {
+                                st.say("");
+                                mode.set(Inspector::Edit(Some(i)));
+                            }
+                        },
+                    )
+                    .into_element();
+                }
+                icon_action("新建条目", "plus", false, false, new_entry).into_element()
+            }))
+            .when(!demo, |v| {
+                v.child(icon_action("菜单", "more", false, false, move || {
+                    show_menu.update(|v| *v = !*v)
+                }))
+            })
+            .child(when(
+                move || columns.get() == 3,
+                move || icon_action("保管库设置", "settings", false, false, open_settings),
+            ))
+            .child(icon_action(
+                if demo { "退出演示" } else { "立即锁定" },
+                "lock",
+                false,
+                false,
+                move || st.lock(),
+            ));
+        let mut tabs = row()
+            .gap_1()
+            .px_2()
+            .bg(CARD)
+            .border_t_1()
+            .border_color(LINE)
+            .flex_none();
+        for (n, name, icon) in [
+            (0, "全部", "all"),
+            (1, "收藏夹", "star"),
+            (2, "分类", "tag"),
+            (3, "保管库设置", "settings"),
+        ] {
+            let selected = move || match n {
+                0 => pane.get() != 0 && st.filter.get() == Filter::All,
+                1 => pane.get() != 0 && st.filter.get() == Filter::Star,
+                2 => pane.get() == 0 || !matches!(st.filter.get(), Filter::All | Filter::Star),
+                _ => false,
+            };
+            tabs = tabs.child(
+                nsh_base::button()
+                    .h(px(54.))
+                    .flex_1()
+                    .justify_center()
+                    .items_center()
+                    .gap_1()
+                    .selected(Prop::bind(selected))
+                    .accessibility_label(tr(name))
+                    .style_when(selected, |s| s.bg(WASH).rounded(px(10.)))
+                    .on_press(move || match n {
+                        0 => pick_filter(Filter::All),
+                        1 => pick_filter(Filter::Star),
+                        2 => navigate(mode, move || {
+                            mode.set(Inspector::Detail);
+                            pane.set(0);
+                        }),
+                        _ => open_settings(),
+                    })
+                    .child(glyph(icon, 17., false))
+                    .child(label(name, 12., INK)),
+            );
         }
-        return view()
+        let single = move || columns.get() == 1;
+        view()
             .flex_1()
+            .on_layout(move |b: &Bounds<Points>| {
+                let w = b.size.width.0;
+                let next = if w >= 900. {
+                    3
+                } else if w >= 640. {
+                    2
+                } else {
+                    1
+                };
+                if next != columns.get_untracked() {
+                    columns.set(next);
+                }
+            })
             .child(toolbar)
-            .child(tabs)
-            .child(
-                rail.w_full()
-                    .flex_1()
-                    .style_when(move || pane.get() != 0, |s| s.hidden()),
-            )
-            .child(
-                index
-                    .w_full()
-                    .flex_1()
-                    .style_when(move || pane.get() != 1, |s| s.hidden()),
-            )
+            .child(when(
+                move || show_menu.get(),
+                move || {
+                    row()
+                        .bg(CARD)
+                        .px_3()
+                        .py_2()
+                        .child(action("导入 / 导出", false, move || {
+                            show_menu.set(false);
+                            open_exchange();
+                        }))
+                        .child(action("保管库设置", false, move || {
+                            show_menu.set(false);
+                            open_settings();
+                        }))
+                },
+            ))
             .child(
                 view()
+                    .flex_row()
                     .flex_1()
-                    .style_when(move || pane.get() != 2, |s| s.hidden())
-                    .child(inspector),
-            );
+                    .child(
+                        rail.style_when(single, |s| s.w_full()).style_when(
+                            move || columns.get() < 3 && pane.get() != 0,
+                            |s| s.hidden(),
+                        ),
+                    )
+                    .child(
+                        index
+                            .flex_none()
+                            .style_when(single, |s| s.w_full())
+                            .style_when(
+                                move || match columns.get() {
+                                    1 => pane.get() != 1,
+                                    2 => pane.get() == 0,
+                                    _ => false,
+                                },
+                                |s| s.hidden(),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .bg(PAPER)
+                            .style_when(move || single() && pane.get() != 2, |s| s.hidden())
+                            .child(when(
+                                move || {
+                                    columns.get() >= 2
+                                        && mode.get() == Inspector::Detail
+                                        && current.get().is_some()
+                                        && !matches!(
+                                            st.filter.get(),
+                                            Filter::Trash | Filter::Archive
+                                        )
+                                },
+                                move || {
+                                    row().justify_end().px_3().child(icon_action(
+                                        "编辑条目",
+                                        "edit",
+                                        false,
+                                        false,
+                                        move || {
+                                            if let Some(id) = current.get_untracked() {
+                                                st.say("");
+                                                mode.set(Inspector::Edit(Some(id)));
+                                            }
+                                        },
+                                    ))
+                                },
+                            ))
+                            .child(inspector),
+                    ),
+            )
+            .child(tabs.style_when(
+                move || {
+                    columns.get() == 3
+                        || mode.get() != Inspector::Detail
+                        || (single() && pane.get() == 2)
+                },
+                |s| s.hidden(),
+            ))
     }
-    view().flex_1().flex_row().child(rail).child(
-        view().flex_1().child(toolbar).child(
-            view()
-                .flex_row()
+    #[cfg(not(target_os = "android"))]
+    {
+        if MOBILE {
+            let mut tabs = row();
+            for (n, name) in [(0, "分类"), (1, "条目"), (2, "详情")] {
+                tabs = tabs.child(action(name, false, move || {
+                    if pane.get_untracked() != n {
+                        navigate(mode, move || {
+                            mode.set(Inspector::Detail);
+                            pane.set(n);
+                        });
+                    }
+                }));
+            }
+            return view()
                 .flex_1()
-                .child(index)
-                .child(view().flex_1().bg(PAPER).child(inspector)),
-        ),
-    )
+                .child(toolbar)
+                .child(tabs)
+                .child(
+                    rail.w_full()
+                        .flex_1()
+                        .style_when(move || pane.get() != 0, |s| s.hidden()),
+                )
+                .child(
+                    index
+                        .w_full()
+                        .flex_1()
+                        .style_when(move || pane.get() != 1, |s| s.hidden()),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .style_when(move || pane.get() != 2, |s| s.hidden())
+                        .child(inspector),
+                );
+        }
+        view().flex_1().flex_row().child(rail).child(
+            view().flex_1().child(toolbar).child(
+                view()
+                    .flex_row()
+                    .flex_1()
+                    .child(index)
+                    .child(view().flex_1().bg(PAPER).child(inspector)),
+            ),
+        )
+    }
 }
 fn reveal_action(shown: Signal<bool>, show: &'static str, hide: &'static str) -> impl IntoElement {
     dynamic(move || {
@@ -477,7 +786,7 @@ fn tag_editor(st: Store, mode: Signal<Inspector>) -> View {
         )
 }
 /// Navigation from either persistent column must not silently destroy a draft.
-fn navigate(mode: Signal<Inspector>, next: impl FnOnce() + 'static) {
+pub(crate) fn navigate(mode: Signal<Inspector>, next: impl FnOnce() + 'static) {
     if mode.get_untracked() == Inspector::Detail {
         next();
         return;
@@ -508,6 +817,25 @@ fn detail_field(
     } else {
         format!("复制{name}")
     };
+    if cfg!(target_os = "android") {
+        return row()
+            .py_2()
+            .border_b_1()
+            .border_color(LINE)
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap_1()
+                    .child(label(name.to_owned(), 13., MUTED))
+                    .child(value),
+            )
+            .child(
+                accessories
+                    .flex_none()
+                    .child(named_icon_action(copy_name, "copy", false, false, copy)),
+            );
+    }
     row()
         .gap_3()
         .min_h(px(48.))

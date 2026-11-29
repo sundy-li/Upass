@@ -312,64 +312,62 @@ pub fn share_panel(st: Store, mode: Signal<Inspector>, id: u64) -> View {
         .child(label("包含当前字段、验证码种子和附件，不含历史密码。请通过另一渠道告知口令；发出后无法撤回。",14.,MUTED))
         .child(field("分享口令（至少 12 字符）",pass,true)).child(field("重复分享口令",confirm,true)).child(controls)
 }
-pub fn settings(st: Store) -> View {
-    let password = signal(String::new());
-    view()
-        .gap_3()
-        .child(card().child(title("导入回退", 17.)).child(dynamic(move || {
-            st.rev.get();
-            if !st.read(|s| s.has_import_backup()) {
-                return label("暂无导入前快照。", 13., MUTED).into_element();
-            }
-            action("恢复到上次导入前", false, move || {
-                confirm(
-                    st,
-                    "回退整个保管库？当前状态将另存加密备份。",
-                    move || {
-                        if st.change(|s| s.undo_import()) {
-                            st.say("已恢复导入前状态。");
-                        }
-                    },
-                )
+pub fn import_recovery(st: Store) -> View {
+    card().child(title("导入回退", 17.)).child(dynamic(move || {
+        st.rev.get();
+        if !st.read(|s| s.has_import_backup()) {
+            return label("暂无导入前快照。", 13., MUTED).into_element();
+        }
+        action("恢复到上次导入前", false, move || {
+            confirm(
+                st,
+                "回退整个保管库？当前状态将另存加密备份。",
+                move || {
+                    if st.change(|s| s.undo_import()) {
+                        st.say("已恢复导入前状态。");
+                    }
+                },
+            )
+        })
+        .into_element()
+    }))
+}
+pub fn folder_sync(st: Store) -> View {
+    card()
+        .child(title("同步文件夹", 17.))
+        .child(label(
+            "选择专用云盘文件夹交换加密快照。两端同时修改时停止，不覆盖。",
+            14.,
+            MUTED,
+        ))
+        .child(action("选择文件夹并同步", false, move || {
+            pick(st, OpenDialog::folders(), move |dir| {
+                let mut msg = "";
+                if st.change(|s| {
+                    msg = s.sync_folder(&dir)?;
+                    Ok(())
+                }) {
+                    st.say(msg);
+                }
             })
-            .into_element()
-        })))
-        .child(
-            card()
-                .child(title("同步文件夹", 17.))
-                .child(label(
-                    "选择专用云盘文件夹交换加密快照。两端同时修改时停止，不覆盖。",
-                    14.,
-                    MUTED,
-                ))
-                .child(action("选择文件夹并同步", false, move || {
-                    pick(st, OpenDialog::folders(), move |dir| {
-                        let mut msg = "";
-                        if st.change(|s| {
-                            msg = s.sync_folder(&dir)?;
-                            Ok(())
-                        }) {
-                            st.say(msg);
-                        }
-                    })
-                })),
-        )
-        .child(
-            card()
-                .child(title("接收加密分享", 17.))
-                .child(label("解密后另存为新条目，不覆盖同名条目。", 14., MUTED))
-                .child(field("分享口令", password, true))
-                .child(action("选择分享文件", false, move || {
-                    pick(
-                        st,
-                        OpenDialog::files().filter(FileFilter::new("Upass share", ["upshare"])),
-                        move |path| {
-                            if st.change(|s| s.import_share(&path, &password.get_untracked())) {
-                                password.set(String::new());
-                                st.say("分享条目已导入。");
-                            }
-                        },
-                    )
-                })),
-        )
+        }))
+}
+pub fn receive_share(st: Store) -> View {
+    let password = signal(String::new());
+    card()
+        .child(title("接收加密分享", 17.))
+        .child(label("解密后另存为新条目，不覆盖同名条目。", 14., MUTED))
+        .child(field("分享口令", password, true))
+        .child(action("选择分享文件", false, move || {
+            pick(
+                st,
+                OpenDialog::files().filter(FileFilter::new("Upass share", ["upshare"])),
+                move |path| {
+                    if st.change(|s| s.import_share(&path, &password.get_untracked())) {
+                        password.set(String::new());
+                        st.say("分享条目已导入。");
+                    }
+                },
+            )
+        }))
 }

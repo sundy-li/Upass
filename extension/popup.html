@@ -4,7 +4,7 @@
 <main>
   <h1 id="origin">当前站点</h1>
   <form id="pair" hidden method="post">
-    <label for="code">本次配对码</label><p id="hint">在 Upass 保管库设置中启用 Chrome 配对，再粘贴配对码。不要输入主密码。</p>
+    <label for="code">本次配对码</label><p id="hint">在 Upass 中启用扩展配对（Mac：「工具 → 扩展配对…」），再粘贴配对码。不要输入主密码。</p>
     <input id="code" name="code" type="password" autocomplete="off" aria-describedby="hint" required pattern="[A-Za-z0-9_\-]{43}" maxlength="43">
     <label class="switch"><input id="pairRemember" type="checkbox" checked> 配对后自动记住此站点的新账号和密码</label>
     <button class="primary" type="submit">连接本机 Upass</button>

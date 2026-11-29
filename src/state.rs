@@ -40,15 +40,19 @@ pub enum Inspector {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Browse,
+    Import,
+    Export,
     Settings,
     Rekey,
+    #[cfg(target_os = "macos")]
+    Tool(crate::file_menu::Tool),
 }
 #[derive(Clone, Copy)]
 pub struct Store {
     pub root: Signal<Result<std::path::PathBuf>>,
     pub prefs: Signal<crate::preferences::Prefs>,
     pub vault_name: Signal<String>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "android"))]
     pub bio_attempt: Signal<Option<(u64, String)>>,
     pub session: Signal<Option<Rc<RefCell<Session>>>>,
     pub bridge: Signal<Option<Rc<crate::extension::Bridge>>>,
@@ -60,6 +64,7 @@ pub struct Store {
     pub query: Signal<String>,
     pub selected: Signal<Option<u64>>,
     pub page: Signal<Page>,
+    pub inspector: Signal<Inspector>,
     pub rev: Signal<u64>,
     pub epoch: Signal<u64>,
     pub quick: Signal<bool>,
@@ -80,7 +85,7 @@ impl Store {
             ),
             root: signal(root),
             vault_name: signal(crate::library::PERSONAL.to_owned()),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "android"))]
             bio_attempt: signal(None),
             session: signal_with(None, SignalEquals::Never),
             bridge: signal_with(None, SignalEquals::Never),
@@ -92,6 +97,7 @@ impl Store {
             query: signal(String::new()),
             selected: signal(None),
             page: signal(Page::Browse),
+            inspector: signal(Inspector::Detail),
             rev: signal(0),
             epoch: signal(0),
             quick: signal(false),
@@ -124,7 +130,18 @@ impl Store {
         self.filter.set(Filter::All);
         self.query.set(String::new());
         self.selected.set(None);
-        self.page.set(Page::Browse);
+        let page = Page::Browse;
+        #[cfg(target_os = "android")]
+        let page = if s.is_demo() {
+            page
+        } else {
+            match crate::biometry::document_ready(&self.vault_name.get_untracked()) {
+                1 | 2 => Page::Import,
+                3 | 4 => Page::Export,
+                _ => page,
+            }
+        };
+        self.page.set(page);
         self.say(backup_error.unwrap_or(""));
         self.epoch.update(|n| *n += 1);
         privacy::touch();

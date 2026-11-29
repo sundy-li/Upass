@@ -1,5 +1,5 @@
 {
-  "name":"Upass", "id":"app.upass.desktop", "version":"0.4.1", "build":30,
+  "name":"Upass", "id":"app.upass.desktop", "version":"0.5.0", "build":35,
   "icon":"assets/icon.png", "appearance":"system", "rust":".", "root":"App",
   "ios":{"infoPlist":{"MinimumOSVersion":"16.0","NSFaceIDUsageDescription":"使用 Face ID 解锁这台设备上的 Upass 保管库。"}},
   "window":{"title":"Upass","defaultSize":{"width":1040,"height":700},"minSize":{"width":890,"height":570}}

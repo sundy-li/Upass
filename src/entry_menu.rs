@@ -10,7 +10,7 @@ use nsh_core::{
 };
 
 #[derive(Clone, Copy)]
-enum Command {
+pub(crate) enum Command {
     Edit,
     Duplicate,
     Favorite,
@@ -32,7 +32,7 @@ impl Command {
         }
     }
 }
-fn run(st: Store, mode: Signal<Inspector>, id: u64, cmd: Command) {
+pub(crate) fn run(st: Store, mode: Signal<Inspector>, id: u64, cmd: Command) {
     if mode.get_untracked() != Inspector::Detail {
         return;
     }
@@ -100,6 +100,10 @@ pub fn shortcuts(
         Command::Trash,
         Command::Archive,
     ] {
+        #[cfg(target_os = "macos")]
+        if matches!(cmd, Command::Edit | Command::Duplicate) {
+            continue;
+        } // Provided by Item in the native menu bar.
         on_key_with(
             cmd.key().unwrap(),
             nsh_core::element::KeyOptions {

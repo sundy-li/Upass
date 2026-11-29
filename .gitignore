@@ -1,12 +1,19 @@
 /target
 /.nsh
 /dist
+# Local research and internal notes; never include these in release artifacts.
+/private/
 /UpassQA-*.test.tsx
 /VisualPreview.test.tsx
 .DS_Store
 # Never check personal vaults, plaintext exports, or local runtime state into git.
 *.upass
 vault.lock
+__pycache__/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 .wrangler/
 node_modules/
 .env

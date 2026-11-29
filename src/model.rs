@@ -83,7 +83,7 @@ pub struct CustomField {
     pub name: String,
     pub value: String,
 }
-#[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct Entry {
     pub id: u64,
     #[zeroize(skip)]
@@ -112,18 +112,18 @@ pub struct Entry {
     pub agent_key: Option<AgentKey>,
 }
 /// Even inside an unlocked Records snapshot the SSH seed stays encrypted.
-#[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct AgentKey {
     pub public: [u8; 32],
     pub nonce: [u8; 12],
     pub sealed: Vec<u8>,
 }
-#[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct OldPassword {
     pub value: String,
     pub replaced: i64,
 }
-#[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct Attachment {
     pub name: String,
     pub encoded: String,

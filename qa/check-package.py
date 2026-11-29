@@ -49,7 +49,7 @@ def check(archive, target):
                     b'Lapp/upass/BioApp;' in z.read('classes2.dex'), 'Missing Android biometric host')
             tools = Path(os.environ['ANDROID_HOME']) / 'build-tools' / os.getenv('ANDROID_BUILD_TOOLS', '35.0.0')
             manifest = subprocess.check_output([tools / 'aapt2', 'dump', 'badging', archive], text=True)
-            for value in (f"name='{CONF['id']}'", f"versionName='{VERSION}'", 'android.permission.USE_BIOMETRIC'):
+            for value in (f"name='{CONF['id']}'", f"versionName='{VERSION}'", 'android.permission.USE_BIOMETRIC', 'android.permission.INTERNET'):
                 require(value in manifest, f'Missing APK metadata: {value}')
             subprocess.run([tools / 'apksigner', 'verify', archive], check=True)
 

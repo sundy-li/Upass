@@ -30,6 +30,46 @@ public final class BioApp extends Application implements Application.ActivityLif
     public void onActivityPaused(Activity a) { if (foreground == a) foreground = null; }
     public void onActivityStarted(Activity a) {} public void onActivityStopped(Activity a) {}
     public void onActivitySaveInstanceState(Activity a, Bundle s) {} public void onActivityDestroyed(Activity a) {}
+    // One user-selected document, scoped to operation and vault. No file content or key
+    // survives locking; process death discards the selection. Never request storage permission.
+    private String docVault; private int docOp; private android.net.Uri document;
+    public synchronized int documentReady(String vault) { return document != null && vault.equals(docVault) ? docOp : 0; }
+    public synchronized void clearDocument() { document=null; docVault=null; docOp=0; }
+    public void chooseDocument(String vault, int op) {
+        Activity a=foreground; if(a==null || op<1 || op>4) throw new IllegalStateException();
+        a.runOnUiThread(() -> {
+            clearDocument();
+            Documents f=new Documents(); Bundle args=new Bundle(); args.putString("vault",vault); args.putInt("op",op); f.setArguments(args);
+            a.getFragmentManager().beginTransaction().add(f,"upass.document").commitNow();
+            android.content.Intent i=new android.content.Intent(op<=2 ? android.content.Intent.ACTION_OPEN_DOCUMENT : android.content.Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(android.content.Intent.CATEGORY_OPENABLE); i.setType(op==4 ? "application/json" : op==3 ? "application/octet-stream" : "*/*");
+            if(op>=3) i.putExtra(android.content.Intent.EXTRA_TITLE, op==4 ? "Upass-UNENCRYPTED.json" : "Upass-backup.upass");
+            f.startActivityForResult(i,1);
+        });
+    }
+    @SuppressWarnings("deprecation") public static final class Documents extends android.app.Fragment {
+        @Override public void onActivityResult(int code,int result,android.content.Intent data) {
+            BioApp app=(BioApp)getActivity().getApplication();
+            if(code==1 && result==Activity.RESULT_OK && data!=null && data.getData()!=null && "content".equals(data.getData().getScheme())) {
+                synchronized(app){ app.docVault=getArguments().getString("vault"); app.docOp=getArguments().getInt("op"); app.document=data.getData(); }
+            }
+            getFragmentManager().beginTransaction().remove(this).commitAllowingStateLoss();
+        }
+    }
+    private synchronized android.net.Uri take(String vault,int op) {
+        if(documentReady(vault)!=op) throw new IllegalStateException(); android.net.Uri uri=document; clearDocument(); return uri;
+    }
+    public byte[] readDocument(String vault,int op) throws Exception {
+        if(op!=1 && op!=2) throw new IllegalArgumentException();
+        int limit=op==1 ? 16<<20 : 64<<20;
+        try(java.io.InputStream in=getContentResolver().openInputStream(take(vault,op)); java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()) {
+            byte[] buf=new byte[16384]; int n; while((n=in.read(buf))!=-1){ if(out.size()+n>limit) throw new java.io.IOException(); out.write(buf,0,n); } return out.toByteArray();
+        }
+    }
+    public void writeDocument(String vault,int op,byte[] bytes) throws Exception {
+        if(op!=3 && op!=4) throw new IllegalArgumentException();
+        try(java.io.OutputStream out=getContentResolver().openOutputStream(take(vault,op),"wt")){ out.write(bytes); } finally {Arrays.fill(bytes,(byte)0);}
+    }
     private static final int STRONG = BiometricManager.Authenticators.BIOMETRIC_STRONG;
     public boolean available() {
         return getSystemService(BiometricManager.class).canAuthenticate(STRONG) == BiometricManager.BIOMETRIC_SUCCESS;
@@ -37,7 +77,7 @@ public final class BioApp extends Application implements Application.ActivityLif
     private KeyStore store() throws Exception { KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null); return ks; }
     public void revoke(String alias) throws Exception { store().deleteEntry(alias); }
     private Cipher cipher(int mode, Key key) throws Exception {
-        Cipher c = Cipher.getInstance("RSA/ECB/OAEPPadding");
+        Cipher c = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
         c.init(mode, key, new OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT)); return c;
     }
     public byte[] wrap(String alias, byte[] key) throws Exception {

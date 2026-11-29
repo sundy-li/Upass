@@ -136,8 +136,22 @@ pub fn gate(st: Store) -> impl IntoElement {
         let bio_dir = dir
             .as_ref()
             .ok()
-            .filter(|d| exists && !is_restore && vault::enrolled(d) && crate::biometry::available())
+            // A transient Android sensor lockout/background transition must not remove the
+            // enrolled vault's retry button for the lifetime of this lock screen.
+            .filter(|d| {
+                exists
+                    && !is_restore
+                    && vault::enrolled(d)
+                    && (cfg!(target_os = "android") || crate::biometry::available())
+            })
             .cloned();
+        #[cfg(target_os = "android")]
+        let auto_bio = bio_dir
+            .as_ref()
+            .is_some_and(|p| vault::prefers_biometric(p));
+        #[cfg(not(target_os = "android"))]
+        let auto_bio = false;
+        let server_dir = dir.clone().ok().filter(|_| new);
         let submit = move || {
             let action = || {
                 let d = dir.as_ref().map_err(|e| *e)?;
@@ -208,7 +222,7 @@ pub fn gate(st: Store) -> impl IntoElement {
                     pass,
                     true,
                 )
-                .auto_focus(true)
+                .auto_focus(!auto_bio)
                 .on_submit(move |_: &str| enter()),
             ));
         #[cfg(debug_assertions)]
@@ -275,11 +289,29 @@ pub fn gate(st: Store) -> impl IntoElement {
                         view().into_element()
                     }),
             );
+        if let Some(d) = server_dir {
+            let show = signal(false);
+            f = f
+                .child(action("Restore from sync server…", false, move || {
+                    show.update(|v| *v = !*v)
+                }))
+                .child(when(
+                    move || show.get(),
+                    move || crate::hosted_sync::restore(st, d.clone(), pass, err),
+                ));
+        }
         if let Some(path) = bio_dir {
+            #[cfg(target_os = "android")]
+            let pref_path = path.clone();
             let busy = signal(false);
             let name = vault_name.clone();
             let start = std::rc::Rc::new(move || {
                 if busy.get_untracked() {
+                    return;
+                }
+                #[cfg(target_os = "android")]
+                if !crate::biometry::available() {
+                    err.set("设备未配置可用的生物验证。".into());
                     return;
                 }
                 busy.set(true);
@@ -287,7 +319,7 @@ pub fn gate(st: Store) -> impl IntoElement {
                 let path = path.clone();
                 let name = name.clone();
                 let epoch = st.epoch.get_untracked();
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", target_os = "android"))]
                 st.bio_attempt.set(Some((epoch, name.clone())));
                 #[cfg(target_os = "macos")]
                 let generation = crate::privacy::lock_generation();
@@ -307,7 +339,9 @@ pub fn gate(st: Store) -> impl IntoElement {
                         })
                         .await
                     };
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(target_os = "android")]
+                    let result = blocking(move || vault::PendingUnlock::android(path)).await;
+                    #[cfg(not(any(target_os = "macos", target_os = "android")))]
                     let result = blocking(move || Session::unlock_biometric(&path)).await;
                     // A background transition, another unlock or a disposed gate invalidates the prompt.
                     if !busy.try_set(false)
@@ -325,7 +359,7 @@ pub fn gate(st: Store) -> impl IntoElement {
                     if generation != crate::privacy::lock_generation() || !widget.valid() {
                         return;
                     }
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(target_os = "macos", target_os = "android"))]
                     let result = result.map(|r| r.and_then(|pending| pending.finish()));
                     match result {
                         Ok(Ok(s)) => st.begin(s),
@@ -369,6 +403,64 @@ pub fn gate(st: Store) -> impl IntoElement {
                         }
                     }
                 });
+            }
+            #[cfg(target_os = "android")]
+            {
+                let checked = signal(auto_bio);
+                let start = start.clone();
+                let name = vault_name.clone();
+                effect(move || {
+                    let epoch = st.epoch.get();
+                    if lifecycle() != nsh_core::platform::Lifecycle::Active
+                        || !checked.get_untracked()
+                        || st.vault_name.get_untracked() != name
+                        || st.page.get_untracked() != crate::state::Page::Browse
+                        || choosing.get_untracked()
+                        || restore.get_untracked().is_some()
+                        || st.session.with_untracked(Option::is_some)
+                        || !pass.get_untracked().is_empty()
+                        || st.bio_attempt.with_untracked(|last| {
+                            last.as_ref()
+                                .is_some_and(|(e, n)| *e == epoch && n == &name)
+                        })
+                    {
+                        return;
+                    }
+                    start();
+                });
+                let name = vault_name.clone();
+                f = f
+                    .child(
+                        nsh_base::checkbox()
+                            .checked(Prop::bind(move || checked.get()))
+                            .accessibility_label(tr("始终优先使用生物验证"))
+                            .min_h(px(48.))
+                            .justify_center()
+                            .on_change(move |value: &bool| {
+                                if vault::prefer_biometric(&pref_path, *value).is_ok() {
+                                    // Opting in affects the next lock, not the form being edited.
+                                    st.bio_attempt
+                                        .set(Some((st.epoch.get_untracked(), name.clone())));
+                                    checked.set(*value);
+                                } else {
+                                    err.set("无法保存本机偏好设置。".into());
+                                }
+                            })
+                            .child(
+                                row()
+                                    .child(label(
+                                        move || if checked.get() { "☑" } else { "☐" },
+                                        20.,
+                                        GREEN,
+                                    ))
+                                    .child(label("始终优先使用生物验证", 15., INK)),
+                            ),
+                    )
+                    .child(label(
+                        "下次解锁时自动验证；取消后可输入主密码。",
+                        13.,
+                        MUTED,
+                    ));
             }
             f = f.child(action("使用生物验证解锁", false, move || start()));
         }

@@ -20,6 +20,65 @@ fn call<T>(f: impl FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> jni::errors::Result<
             FAILED
         })
 }
+pub(crate) fn clear_document() {
+    let _ = call(|env, obj| env.call_method(obj, "clearDocument", "()V", &[])?.v());
+}
+pub(crate) fn document_ready(vault: &str) -> i32 {
+    call(|e, o| {
+        let v = e.new_string(vault)?;
+        e.call_method(
+            o,
+            "documentReady",
+            "(Ljava/lang/String;)I",
+            &[JValue::Object(&v)],
+        )?
+        .i()
+    })
+    .unwrap_or(0)
+}
+pub(crate) fn choose_document(vault: &str, op: i32) -> Result<()> {
+    call(|e, o| {
+        let v = e.new_string(vault)?;
+        e.call_method(
+            o,
+            "chooseDocument",
+            "(Ljava/lang/String;I)V",
+            &[JValue::Object(&v), JValue::Int(op)],
+        )?
+        .v()
+    })
+    .map_err(|_| "无法打开文件选择器。")
+}
+pub(crate) fn read_document(vault: &str, op: i32) -> Result<Zeroizing<Vec<u8>>> {
+    call(|e, o| {
+        let v = e.new_string(vault)?;
+        let a = JByteArray::from(
+            e.call_method(
+                o,
+                "readDocument",
+                "(Ljava/lang/String;I)[B",
+                &[JValue::Object(&v), JValue::Int(op)],
+            )?
+            .l()?,
+        );
+        Ok(Zeroizing::new(e.convert_byte_array(&a)?))
+    })
+    .map_err(|_| "无法读取所选文件。")
+}
+pub(crate) fn write_document(vault: &str, op: i32, bytes: &[u8]) -> Result<()> {
+    call(|e, o| {
+        let v = e.new_string(vault)?;
+        let b = e.byte_array_from_slice(bytes)?;
+        e.call_method(
+            o,
+            "writeDocument",
+            "(Ljava/lang/String;I[B)V",
+            &[JValue::Object(&v), JValue::Int(op), JValue::Object(&b)],
+        )?
+        .v()
+    })
+    .map_err(|_| "无法写入所选文件。")
+}
 pub fn available() -> bool {
     call(|env, obj| env.call_method(obj, "available", "()Z", &[])?.z()).unwrap_or(false)
 }

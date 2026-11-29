@@ -9,6 +9,14 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await app.type("再次输入主密码","local QA passphrase 01");
   await app.press("创建保管库");
   await app.waitFor("新建条目", {timeout:20000});
+  await app.keyboard.press('mod+shift+i'); // Native File → Import…, not a view shortcut.
+  await app.waitFor('选择导入来源');
+  await app.press('1Password 1PUX');
+  await app.waitFor('选择 .1pux 并对账');
+  await app.keyboard.press('mod+shift+e');
+  await app.waitFor('保存加密备份');
+  expect(app.texts()).toContain('导出明文 JSON');
+  await app.press('返回条目');
   await app.press("新建条目");
   await app.type("条目名称","Persisted QA");
   await app.type("保密字段","unit-dummy-value");
@@ -19,6 +27,13 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await app.waitFor("条目已保存。");
   expect(app.texts()).not.toContain("unit-dummy-value");
   await app.press("保管库设置");
+  expect(app.texts()).not.toContain('启用本次配对');
+  await app.keyboard.press('mod+shift+b');
+  await app.waitFor('自动轮换备份');
+  await app.keyboard.press('mod+shift+s');
+  await app.waitFor('Encrypted server sync');
+  await app.keyboard.press('mod+shift+p');
+  await app.waitFor('Chrome 扩展');
   await app.press("启用本次配对");
   await app.waitFor("复制配对码"); // Do not touch the system clipboard in QA.
   await app.press("断开扩展");
@@ -27,6 +42,8 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await app.press("返回条目");
   await app.press("立即锁定");
   await app.waitFor("解锁保管库");
+  await app.keyboard.press('mod+shift+e');
+  expect(app.texts()).not.toContain('导出明文 JSON');
   expect(app.texts()).not.toContain("Persisted QA");
   const again=await open(".",opts);
   await again.waitFor("隔离测试目录");
@@ -37,7 +54,11 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await again.type("输入主密码","local QA passphrase 01");
   await again.press("解锁保管库");
   await again.waitFor("Persisted QA");
-  await again.press("保管库设置");
+  await again.keyboard.press('mod+2');
+  expect(again.texts()).not.toContain('Persisted QA');
+  await again.keyboard.press('mod+1');
+  await again.waitFor('Persisted QA');
+  await again.keyboard.press('mod+shift+p');
   await again.waitFor("启用本次配对");
   await again.press("启用本次配对"); // Locking the first host must have released its listener.
   await again.waitFor("断开扩展");

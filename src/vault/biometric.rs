@@ -11,6 +11,31 @@ pub(super) fn id(dir: &Path, salt: &[u8; 16]) -> String {
 pub fn enrolled(dir: &Path) -> bool {
     dir.join(WRAPPER).is_file()
 }
+// Device-local preference bound to this enrollment, never included in vault snapshots.
+#[cfg(any(target_os = "android", test))]
+const PREFER: &str = "prefer-biometric.local";
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn prefers_biometric(dir: &Path) -> bool {
+    read(&dir.join(PREFER)).is_ok_and(|pref| {
+        read(&dir.join(WRAPPER)).is_ok_and(|blob| pref[..] == Sha256::digest(blob)[..])
+    })
+}
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn prefer_biometric(dir: &Path, enable: bool) -> Result<()> {
+    if enable {
+        let blob = read(&dir.join(WRAPPER))?;
+        if blob.is_empty() || blob.len() > 8192 {
+            return Err(FAILED);
+        }
+        write(&dir.join(PREFER), &Sha256::digest(blob), false)
+    } else {
+        match std::fs::remove_file(dir.join(PREFER)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(IO),
+        }
+    }
+}
 fn header(bytes: &[u8]) -> Result<[u8; 16]> {
     if bytes.len() < 52 || !(bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY)) {
         return Err(AUTH);
@@ -20,14 +45,20 @@ fn header(bytes: &[u8]) -> Result<[u8; 16]> {
 // Do not hold vault.lock while waiting for a finger: the password path must
 // be able to acquire it immediately. Finalize on the UI thread only after
 // the form's epoch, selected vault and native presentation still match.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "android"))]
 pub(crate) struct PendingUnlock {
     dir: PathBuf,
     blob: Vec<u8>,
     key: Key,
 }
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "android"))]
 impl PendingUnlock {
+    #[cfg(target_os = "android")]
+    pub(crate) fn android(dir: PathBuf) -> Result<Self> {
+        let salt = header(&read(&dir.join("personal.upass"))?)?;
+        let alias = id(&dir, &salt);
+        Self::prepare(dir, |blob| biometry::unwrap(blob, &alias))
+    }
     pub(crate) fn prepare(dir: PathBuf, get: impl FnOnce(&[u8]) -> Result<Key>) -> Result<Self> {
         let blob = read(&dir.join(WRAPPER))?;
         if blob.is_empty() || blob.len() > 8192 {
@@ -70,7 +101,7 @@ impl Session {
         }
         Ok(())
     }
-    #[cfg(any(test, not(target_os = "macos")))]
+    #[cfg(any(test, not(any(target_os = "macos", target_os = "android"))))]
     pub fn unlock_biometric(dir: &Path) -> Result<Self> {
         Self::unlock_with(dir, |salt| {
             let blob = read(&dir.join(WRAPPER))?;
@@ -102,6 +133,21 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn priority_is_local_opt_in_and_bound_to_current_enrollment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        assert!(!prefers_biometric(dir));
+        assert!(prefer_biometric(dir, true).is_err());
+        std::fs::write(dir.join(WRAPPER), b"a").unwrap();
+        prefer_biometric(dir, true).unwrap();
+        assert!(prefers_biometric(dir));
+        std::fs::write(dir.join(WRAPPER), b"b").unwrap();
+        assert!(!prefers_biometric(dir));
+        prefer_biometric(dir, true).unwrap();
+        prefer_biometric(dir, false).unwrap();
+        assert!(!prefers_biometric(dir));
+    }
     #[test]
     fn enrollment_needs_master_password_and_a_real_vault() {
         let dir = tempfile::tempdir().unwrap();

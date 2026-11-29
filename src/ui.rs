@@ -113,6 +113,10 @@ pub fn mark(size: f32) -> impl IntoElement {
 }
 pub fn glyph(name: &str, size: f32, rail: bool) -> impl IntoElement {
     let d = match name {
+        "more" => "M5 11v2 M12 11v2 M19 11v2",
+        "exchange" => "M3 7h16m-5-5 5 5-5 5 M21 17H5m5-5-5 5 5 5",
+        "back" => "M20 12H4m7-7-7 7 7 7",
+        "close" => "m6 6 12 12 M18 6 6 18",
         "plus" => "M12 5v14 M5 12h14",
         "edit" => "m4 16 12-12 4 4L8 20l-5 1z M14 6l4 4",
         "search" => "M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0z M15 15l6 6",
@@ -185,6 +189,7 @@ pub fn named_icon_action(
             .on_press(run)
             .w(px(if rail { 26. } else { 36. }))
             .h(px(if rail { 24. } else { 32. }))
+            .when(cfg!(target_os = "android"), |v| v.w(px(48.)).h(px(48.)))
             .items_center()
             .justify_center()
             .rounded(px(7.))
@@ -287,7 +292,11 @@ pub fn nav(
         .flex_row()
         .gap(px(7.))
         .items_center()
-        .h(px(26.))
+        .h(px(if cfg!(target_os = "android") {
+            48.
+        } else {
+            26.
+        }))
         .pl(px(21.))
         .pr(px(12.))
         .bg(move || sidebar_tint(if selected() { 0.87 } else { 0.25 }))

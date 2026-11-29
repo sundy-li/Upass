@@ -84,7 +84,7 @@ pub fn load(path: &Path) -> Result<Vec<Batch>> {
     }
     parse(f)
 }
-fn parse<R: Read + Seek>(input: R) -> Result<Vec<Batch>> {
+pub(crate) fn parse<R: Read + Seek>(input: R) -> Result<Vec<Batch>> {
     let mut zip = ZipArchive::new(input).map_err(|_| INVALID)?;
     if zip.len() > 20000 {
         return Err(LIMIT);

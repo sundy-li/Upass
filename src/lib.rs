@@ -8,7 +8,10 @@ mod exchange_tests;
 mod extension;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod field_ai;
+#[cfg(target_os = "macos")]
+mod file_menu;
 mod gate;
+mod hosted_sync;
 mod hotkey;
 mod i18n;
 #[cfg(test)]
@@ -56,6 +59,8 @@ pub fn App() -> impl IntoElement {
     provide_context(st.prefs);
     effect(move || set_color_scheme(st.prefs.get().appearance()));
     privacy::start();
+    #[cfg(target_os = "macos")]
+    file_menu::setup(st);
     set_interval(Duration::from_secs(1), move || {
         if privacy::expired() && st.session.with_untracked(Option::is_some) {
             st.lock();
@@ -112,7 +117,12 @@ pub fn App() -> impl IntoElement {
                 match st.page.get() {
                     Page::Browse => browser::browse(st).into_element(),
                     Page::Settings => settings::settings(st).into_element(),
+                    page @ (Page::Import | Page::Export) => {
+                        portability::exchange(st, page == Page::Export).into_element()
+                    }
                     Page::Rekey => settings::rekey(st).into_element(),
+                    #[cfg(target_os = "macos")]
+                    Page::Tool(tool) => file_menu::tool_page(st, tool).into_element(),
                 }
             }))
             .child(
@@ -162,7 +172,11 @@ pub fn App() -> impl IntoElement {
                     )),
             )
     };
-    view().flex_1().child(quick).child(dynamic(move || {
+    let root = view().flex_1();
+    // Android draws edge to edge. Inset the common shell once, including the locked pages.
+    #[cfg(target_os = "android")]
+    let root = root.bg(ui::PAPER).p_safe_area();
+    root.child(quick).child(dynamic(move || {
         // Rebuild presentation on explicit preference changes, never on a system color change.
         st.prefs.get();
         view().flex_1().bg(ui::PAPER).child(

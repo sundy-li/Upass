@@ -24,10 +24,13 @@ mod agent_key;
 #[cfg(all(test, target_os = "macos"))]
 mod agent_key_tests;
 mod biometric;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "android"))]
 pub(crate) use biometric::PendingUnlock;
 pub use biometric::enrolled;
+#[cfg(target_os = "android")]
+pub(crate) use biometric::{prefer_biometric, prefers_biometric};
 mod exchange;
+pub(crate) mod hosted;
 mod rotation;
 const MAX: u64 = 16 * 1024 * 1024;
 const IO: &str = "无法读写保管库。请检查文件权限和剩余磁盘空间。";
@@ -255,9 +258,14 @@ impl Session {
         })
     }
     pub fn restore(dir: &Path, source: &Path, pass: &str) -> Result<Self> {
+        Self::restore_bytes(dir, read(source)?, pass)
+    }
+    pub(crate) fn restore_bytes(dir: &Path, last: Vec<u8>, pass: &str) -> Result<Self> {
+        if last.len() as u64 > MAX {
+            return Err(IO);
+        }
         let g = guard(dir)?;
         let path = dir.join("personal.upass");
-        let last = read(source)?;
         let (data, key, salt) = open(&last, pass)?;
         write(&path, &last, true)?;
         Ok(Self {
@@ -298,7 +306,7 @@ impl Session {
         d.salt = salt;
         Ok(())
     }
-    pub fn export_json(&self, path: &Path) -> Result<()> {
+    pub(crate) fn portable_bytes(&self) -> Result<Zeroizing<Vec<u8>>> {
         #[derive(serde::Serialize)]
         struct Export<'a> {
             format: &'static str,
@@ -317,7 +325,14 @@ impl Session {
             })
             .map_err(|_| IO)?,
         );
-        write(path, &bytes, true)
+        Ok(bytes)
+    }
+    pub fn export_json(&self, path: &Path) -> Result<()> {
+        write(path, &self.portable_bytes()?, true)
+    }
+    #[cfg(target_os = "android")]
+    pub fn backup_bytes(&self) -> Result<Zeroizing<Vec<u8>>> {
+        Ok(Zeroizing::new(self.disk.as_ref().ok_or(IO)?.last.clone()))
     }
     pub fn backup(&self, path: &Path) -> Result<()> {
         let d = self.disk.as_ref().ok_or("演示库不写入磁盘。")?;

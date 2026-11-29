@@ -94,6 +94,7 @@ test("right-click actions target the clicked record and preserve its fields", as
   await app.waitFor(copy);
   await app.press(`id:entry-list >> text:${copy}`);
   await app.keyboard.press("mod+e");
+  await app.waitFor("条目名称"); // The native menu dispatches on the next event-loop turn.
   expect(app.value("条目名称")).toBe(copy);
   await app.rightClick("id:entry-list >> text:Git 仓库");
   expect((app.menu() || []).every(m=>m.disabled)).toBe(true);

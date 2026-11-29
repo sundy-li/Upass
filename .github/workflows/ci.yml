@@ -78,6 +78,11 @@ jobs:
       - name: Formatting, lint and desktop unit tests
         if: matrix.target == 'macos' || matrix.target == 'windows'
         run: just check
+      - name: Self-hosted sync API and two-device TLS round trip
+        if: matrix.target == 'macos'
+        run: |
+          just sync-test
+          just sync-e2e
       - name: AppKit privacy, shortcuts and vault UI tests
         if: matrix.target == 'macos'
         run: |
