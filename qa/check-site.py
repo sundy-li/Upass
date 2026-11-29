@@ -12,9 +12,12 @@ class Page(HTMLParser):
         self.ids = set()
         self.anchors = []
         self.headings = 0
+        self.lang = None
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if tag == 'html':
+            self.lang = a.get('lang')
         if 'id' in a:
             assert a['id'] not in self.ids, f"Duplicate id: {a['id']}"
             self.ids.add(a['id'])
@@ -35,9 +38,10 @@ class Page(HTMLParser):
                 self.anchors.append(u.fragment)
 
 
-page = Page()
-page.feed((ROOT / 'index.html').read_text())
-assert page.headings == 1 and set(page.anchors) <= page.ids
+for filename, lang in [('index.html', 'en'), ('zh.html', 'zh-Hans')]:
+    page = Page()
+    page.feed((ROOT / filename).read_text(encoding='utf-8'))
+    assert page.lang == lang and page.headings == 1 and set(page.anchors) <= page.ids, filename
 for f in ROOT.rglob('*'):
     if f.is_file():
         assert not f.is_symlink() and (f.name == '_headers' or f.suffix in {'.html', '.css', '.svg', '.webp'}), f

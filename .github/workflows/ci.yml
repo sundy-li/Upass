@@ -4,12 +4,17 @@ on:
   pull_request:
   push:
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Publish a preview from main after verification (e.g. 0.4.1); leave blank for CI only'
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: upass-ci-${{ github.workflow }}-${{ github.ref }}
+  group: upass-ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.release_version || 'verify' }}
   cancel-in-progress: true
 
 env:
@@ -43,6 +48,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3
       - name: Select repository Rust toolchain
         run: |
           rustup show active-toolchain
@@ -66,10 +72,7 @@ jobs:
       - run: nsh --version
       - name: Formatting, lint and desktop unit tests
         if: matrix.target == 'macos' || matrix.target == 'windows'
-        run: |
-          cargo fmt --all -- --check
-          cargo clippy --locked --release --all-targets -- -D warnings
-          cargo test --locked --release
+        run: just check
       - name: AppKit privacy, shortcuts and vault UI tests
         if: matrix.target == 'macos'
         run: |
@@ -77,21 +80,18 @@ jobs:
             xcrun clang -fobjc-arc -fblocks -framework AppKit "qa/$probe-test.m" -o "$RUNNER_TEMP/$probe-test"
             "$RUNNER_TEMP/$probe-test"
           done
-          qa/run-macos.sh
+          just qa-macos
       - name: Package macOS
         if: matrix.target == 'macos'
         env:
-          UPASS_FIELD_MODEL_URL: ${{ vars.UPASS_FIELD_MODEL_URL }}
-        run: scripts/package-macos.sh
+          UPASS_FIELD_MODEL_URL: ${{ inputs.release_version && format('{0}/{1}/releases/download/v{2}/field-label-v1.upmodel', github.server_url, github.repository, inputs.release_version) || vars.UPASS_FIELD_MODEL_URL }}
+        run: just package-macos
       - name: Package Windows
         if: matrix.target == 'windows'
-        run: nsh package --target windows --out dist/windows
+        run: just package-windows
       - name: Package unsigned iOS device build
         if: matrix.target == 'ios'
-        run: |
-          rustup target add aarch64-apple-ios
-          nsh package --target ios --out dist/ios
-          ditto -c -k --keepParent dist/ios/Upass.app dist/ios/Upass-ios-unsigned.zip
+        run: just package-ios
       - uses: actions/setup-java@v4
         if: matrix.target == 'android'
         with:
@@ -100,11 +100,10 @@ jobs:
       - name: Package Android debug APK with biometric host
         if: matrix.target == 'android'
         run: |
-          rustup target add aarch64-linux-android
           ndk=27.3.13750724
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' "ndk;$ndk"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk"
-          python3 scripts/package-android.py --debug
+          just package-android
       - name: Verify packaged contents
         run: python qa/check-package.py ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
@@ -113,3 +112,37 @@ jobs:
           path: ${{ matrix.artifact }}
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_version != ''
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: upass-*-preview
+          path: packages
+          merge-multiple: true
+      - name: Publish verified preview assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$VERSION" = "$(jq -r .version nsh.json)"
+          test "$VERSION" = "$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version')"
+          cd packages
+          shasum -a 256 -c "Upass-$VERSION-macOS-arm64.zip.sha256"
+          mv Upass.zip "Upass-$VERSION-windows-x64.zip"
+          mv Upass-ios-unsigned.zip "Upass-$VERSION-ios-unsigned.zip"
+          assets=("Upass-$VERSION-macOS-arm64.zip" "Upass-$VERSION-windows-x64.zip" "Upass-$VERSION-ios-unsigned.zip" "Upass-$VERSION-arm64-v8a-debug.apk" field-label-v1.upmodel)
+          sha256sum "${assets[@]}" > SHA256SUMS
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease --title "Upass $VERSION preview" \
+            --notes 'The macOS build is ad-hoc signed and not notarized. The iOS app is unsigned; the Android APK is debug-signed. Check SHA256SUMS before installing. Keep an independent backup of your vault.' \
+            "${assets[@]}" "Upass-$VERSION-macOS-arm64.zip.sha256" SHA256SUMS

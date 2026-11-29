@@ -4,11 +4,11 @@
 
 ## 修改与预览
 
-编辑 `site/index.html`、`site/style.css`。截图使用仓库 `docs/` 中的演示库素材，不要截取个人库、系统通知、密钥或真实账号。将图片压为 WebP 后放到 `site/media/`，填写实际宽高和替代文本。移动端也应能查看整张截图。
+英文默认页是 `site/index.html`，中文页是 `site/zh.html`，两者共用 `site/style.css`。截图使用仓库 `docs/` 中的演示库素材，不要截取个人库、系统通知、密钥或真实账号。将图片压为 WebP 后放到 `site/media/`，填写实际宽高和替代文本。移动端也应能查看整张截图。
 
 ```sh
-python3 qa/check-site.py
-python3 -m http.server 8080 --bind 127.0.0.1 --directory site
+just site-check
+just site
 ```
 
 ## Cloudflare Pages
@@ -24,4 +24,4 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 
 ## 版本与下载
 
-GitHub Releases 存放带版本的 macOS ZIP、SHA-256 与可选的 `field-label-v1.upmodel`。官网按钮链接到具体发行版，不引用开发者机器上的 `dist/`。发布新版本时先构建并验证附件，上传后再更新首页的版本、平台要求和下载链接。源码仓库变量 `UPASS_FIELD_MODEL_URL` 指向可选模型的 HTTPS 附件；不使用 AI 的用户无需下载。未公证、未经独立审计等边界应与发行说明保持一致。
+GitHub Releases 存放带版本的 macOS ZIP、SHA-256 与可选的 `field-label-v1.upmodel`。官网按钮链接到 Releases 列表（包含预发行版），不引用开发者机器上的 `dist/`。更新 main 上的版本后使用 `just release 版本号` 发起四端校验，成功后由 Actions 发布附件、校验和及标签。源码仓库变量 `UPASS_FIELD_MODEL_URL` 指向可选模型的 HTTPS 附件；不使用 AI 的用户无需下载。未公证、未经独立审计等边界应与发行说明保持一致。

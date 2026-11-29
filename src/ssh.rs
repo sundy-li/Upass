@@ -2,13 +2,14 @@
 use crate::{
     model::{Attachment, Entry, Result},
     state::Store,
-    transfer::pick,
     ui::*,
 };
 use data_encoding::{BASE64, BASE64_NOPAD};
-use nsh_core::{file_dialog::OpenDialog, prelude::*};
+use nsh_core::prelude::*;
 use sha2::{Digest, Sha256};
-use std::{io::Read, net::Ipv6Addr, path::Path};
+use std::net::Ipv6Addr;
+#[cfg(target_os = "macos")]
+use std::{io::Read, path::Path};
 use zeroize::Zeroizing;
 #[cfg(target_os = "macos")]
 pub(crate) mod private_key;
@@ -149,7 +150,8 @@ pub fn tools(st: Store, e: &Entry) -> View {
 }
 #[cfg(target_os = "macos")]
 pub fn agent_tools(st: Store, e: &Entry) -> View {
-    use crate::transfer::{Ticket, save};
+    use crate::transfer::{Ticket, pick, save};
+    use nsh_core::file_dialog::OpenDialog;
     let id = e.id;
     let area = card().child(title("SSH 密钥", 17.));
     if !e.active() || st.read(|s| s.is_demo()) {

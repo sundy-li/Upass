@@ -70,6 +70,7 @@ impl Session {
         }
         Ok(())
     }
+    #[cfg(any(test, not(target_os = "macos")))]
     pub fn unlock_biometric(dir: &Path) -> Result<Self> {
         Self::unlock_with(dir, |salt| {
             let blob = read(&dir.join(WRAPPER))?;
