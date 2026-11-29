@@ -3,7 +3,7 @@
 //! key-loading/export, arbitrary signing, remote forwarding or password IPC.
 use crate::{
     model::{Entry, Kind},
-    ssh_login::{bind_private, peer, process_path},
+    ssh_socket::{bind_private, peer, process_path},
     state::Store,
 };
 use data_encoding::{BASE64, BASE64_NOPAD};
@@ -158,7 +158,7 @@ struct Origin {
 // Bind to the requesting app instance, or the direct parent (normally the
 // shell). The short-lived ssh process is verified separately for every sign.
 fn origin(client: i32) -> Option<Origin> {
-    let mut pid = crate::ssh_login::parent(client).ok()?;
+    let mut pid = crate::ssh_socket::parent(client).ok()?;
     let mut fallback = None;
     for _ in 0..48 {
         if pid <= 1 {
@@ -414,7 +414,7 @@ impl Agent {
             generation: crate::privacy::lock_generation(),
         })
     }
-    fn finish(&self, st: Store, p: &Prompt, remember: Option<crate::ssh_login::approval::Choice>) {
+    fn finish(&self, st: Store, p: &Prompt, remember: Option<Choice>) {
         let valid = p.until > Instant::now()
             && p.generation == crate::privacy::lock_generation()
             && p.scope.rev == st.rev.get_untracked()
@@ -453,12 +453,26 @@ fn current(st: Store, p: &Rc<Prompt>) -> bool {
     st.agent_prompt
         .with_untracked(|s| s.as_ref().is_some_and(|q| Rc::ptr_eq(p, q)))
 }
+#[derive(Clone, Copy)]
+pub enum Choice {
+    Lock,
+    Once,
+    Hours(u16),
+}
+impl Choice {
+    fn expiry(self, now: Instant) -> Option<Option<Instant>> {
+        match self {
+            Self::Lock => Some(None),
+            Self::Hours(n @ 1..=168) => Some(Some(now + Duration::from_secs(3600 * u64::from(n)))),
+            _ => None,
+        }
+    }
+}
 fn live_until(until: Option<Instant>, now: Instant) -> bool {
     until.is_none_or(|t| now < t)
 }
 #[test]
 fn remembered_signature_has_a_fixed_deadline() {
-    use crate::ssh_login::approval::Choice;
     let start = Instant::now();
     let until = Choice::Hours(2).expiry(start).unwrap();
     for elapsed in [0, 4000, 7199] {
@@ -471,12 +485,7 @@ fn remembered_signature_has_a_fixed_deadline() {
     ));
     assert!(Choice::Once.expiry(start).is_none());
 }
-pub fn approve(
-    st: Store,
-    p: &Rc<Prompt>,
-    pass: &str,
-    remember: crate::ssh_login::approval::Choice,
-) {
+pub fn approve(st: Store, p: &Rc<Prompt>, pass: &str, remember: Choice) {
     if !current(st, p) {
         return;
     }

@@ -48,14 +48,10 @@ pub struct Store {
     pub root: Signal<Result<std::path::PathBuf>>,
     pub prefs: Signal<crate::preferences::Prefs>,
     pub vault_name: Signal<String>,
+    #[cfg(target_os = "macos")]
+    pub bio_attempt: Signal<Option<(u64, String)>>,
     pub session: Signal<Option<Rc<RefCell<Session>>>>,
     pub bridge: Signal<Option<Rc<crate::extension::Bridge>>>,
-    #[cfg(target_os = "macos")]
-    pub ssh_grant: Signal<Option<Rc<crate::ssh_login::Grant>>>,
-    #[cfg(target_os = "macos")]
-    pub password_broker: Signal<Option<Rc<crate::ssh_login::approval::Broker>>>,
-    #[cfg(target_os = "macos")]
-    pub password_prompt: Signal<Option<Rc<crate::ssh_login::approval::Prompt>>>,
     #[cfg(target_os = "macos")]
     pub agent: Signal<Option<Rc<crate::key_agent::Agent>>>,
     #[cfg(target_os = "macos")]
@@ -84,14 +80,10 @@ impl Store {
             ),
             root: signal(root),
             vault_name: signal(crate::library::PERSONAL.to_owned()),
+            #[cfg(target_os = "macos")]
+            bio_attempt: signal(None),
             session: signal_with(None, SignalEquals::Never),
             bridge: signal_with(None, SignalEquals::Never),
-            #[cfg(target_os = "macos")]
-            ssh_grant: signal_with(None, SignalEquals::Never),
-            #[cfg(target_os = "macos")]
-            password_broker: signal_with(None, SignalEquals::Never),
-            #[cfg(target_os = "macos")]
-            password_prompt: signal_with(None, SignalEquals::Never),
             #[cfg(target_os = "macos")]
             agent: signal_with(None, SignalEquals::Never),
             #[cfg(target_os = "macos")]
@@ -127,8 +119,6 @@ impl Store {
         }
     }
     pub fn begin(self, s: Session) {
-        #[cfg(target_os = "macos")]
-        self.ssh_grant.set(None);
         self.bridge.set(None);
         let backup_error = s.rotate_backups().err();
         self.filter.set(Filter::All);
@@ -156,17 +146,9 @@ impl Store {
     pub fn lock(self) {
         #[cfg(target_os = "macos")]
         {
-            if let Some(p) = self.password_prompt.get_untracked() {
-                crate::ssh_login::approval::deny(self, &p)
-            }
-            if let Some(b) = self.password_broker.get_untracked() {
-                b.clear()
-            }
             self.agent_prompt.set(None);
             self.agent.set(None);
         }
-        #[cfg(target_os = "macos")]
-        self.ssh_grant.set(None);
         self.bridge.set(None);
         self.recording_hotkey.set(false);
         self.quick.set(false);

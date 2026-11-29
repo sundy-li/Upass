@@ -5,6 +5,7 @@ pub fn tr(s: &str) -> &str {
         return s;
     }
     match s {
+        "连接信息" => "Connection details",
         "SSH 密钥" => "SSH Key",
         "公钥导出邮箱（本机所有保管库）" => {
             "Public key email (all vaults on this device)"
@@ -39,6 +40,9 @@ pub fn tr(s: &str) -> &str {
         "另存公钥（.pub）" => "Save public key (.pub)",
         "输入主密码，解锁这台设备上的私人保管库。" => {
             "Enter your master password to unlock the vault on this device."
+        }
+        "将手指放在触控 ID 上解锁，也可以输入主密码。" => {
+            "Rest your finger on Touch ID to unlock, or enter your master password."
         }
         "使用生物验证解锁" => "Unlock with biometrics",
         "启用本库生物验证" => "Enable biometrics for this vault",

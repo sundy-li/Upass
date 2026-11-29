@@ -1,17 +1,14 @@
-//! SSH destinations, public keys and the opt-in password-login entry point.
+//! Server connection details and independent SSH signing keys.
 use crate::{
-    model::{Attachment, Entry, Kind, Result},
+    model::{Attachment, Entry, Result},
     state::Store,
-    transfer::{edit_item, pick, safe_name},
+    transfer::pick,
     ui::*,
 };
 use data_encoding::{BASE64, BASE64_NOPAD};
-use nsh_core::{
-    file_dialog::{FileFilter, OpenDialog},
-    prelude::*,
-};
+use nsh_core::{file_dialog::OpenDialog, prelude::*};
 use sha2::{Digest, Sha256};
-use std::{fs::File, io::Read, net::Ipv6Addr, path::Path};
+use std::{io::Read, net::Ipv6Addr, path::Path};
 use zeroize::Zeroizing;
 #[cfg(target_os = "macos")]
 pub(crate) mod private_key;
@@ -121,49 +118,8 @@ fn key_attachment(a: &Attachment) -> Option<PublicKey> {
     let bytes = Zeroizing::new(BASE64.decode(a.encoded.as_bytes()).ok()?);
     public_key(&bytes).ok()
 }
-fn import(e: &mut Entry, path: &Path) -> Result<()> {
-    if !e.active() || e.kind != Kind::Server {
-        return Err("请先恢复条目。");
-    }
-    let name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .filter(|n| safe_name(n) && n.ends_with(".pub"))
-        .ok_or(BAD_KEY)?;
-    if !path
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() <= LIMIT as u64)
-    {
-        return Err(BAD_KEY);
-    }
-    let f = File::open(path).map_err(|_| BAD_KEY)?;
-    let mut bytes = Zeroizing::new(vec![]);
-    f.take((LIMIT + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|_| BAD_KEY)?;
-    let key = public_key(&bytes)?;
-    if e.attachments
-        .iter()
-        .filter_map(key_attachment)
-        .any(|k| k.fingerprint == key.fingerprint)
-    {
-        return Err("此公钥已存在。");
-    }
-    if e.attachments.iter().any(|a| a.name == name) {
-        return Err("已有同名附件，请先重命名文件。");
-    }
-    if e.attachments.len() >= 4 {
-        return Err("每个条目最多 4 个附件。");
-    }
-    e.attachments.push(Attachment {
-        name: name.into(),
-        encoded: BASE64.encode(&bytes),
-    });
-    Ok(())
-}
 pub fn tools(st: Store, e: &Entry) -> View {
-    let id = e.id;
-    let mut area = card().child(title("SSH 登录", 17.));
+    let mut area = card().child(title("连接信息", 17.));
     match command(&e.extra, &e.account) {
         Ok(cmd) => {
             area = area.child(label(cmd.clone(), 13., INK)).child(action(
@@ -175,69 +131,9 @@ pub fn tools(st: Store, e: &Entry) -> View {
         Err(_) => area = area.child(label(BAD_HOST, 13., MUTED)),
     };
     #[cfg(target_os = "macos")]
-    if let Some(target) = crate::ssh_login::Target::entry(e) {
-        area = area
-            .child(label(
-                "接入终端后直接输入 ssh 别名，在请求页允许密码登录，可记住到锁库、仅一次或自定义小时。",
-                13.,
-                MUTED,
-            ))
-            .child(label(target.example(), 13., INK))
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(action("复制终端接入命令", false, move || {
-                        if let Some(c) = crate::ssh_login::setup_command() {
-                            st.copy(&c);
-                        }
-                    }))
-                    .child(dynamic(move || {
-                        let active = st
-                            .ssh_grant
-                            .with(|g| g.as_ref().is_some_and(|g| g.id == id));
-                        action(
-                            if active {
-                                "撤销 SSH 授权"
-                            } else {
-                                "授权一次 SSH 密码登录"
-                            },
-                            !active,
-                            move || {
-                                st.ssh_grant.set(None);
-                                if active {
-                                    return;
-                                }
-                                if crate::privacy::expired() {
-                                    st.lock();
-                                    return;
-                                }
-                                if let Some(e) = st.entry(id) {
-                                    match crate::ssh_login::Grant::arm(st, &e) {
-                                        Ok(g) => {
-                                            st.ssh_grant.set(Some(std::rc::Rc::new(g)));
-                                            st.say("SSH 已授权一次，请在两分钟内登录。");
-                                        }
-                                        Err(_) => st.say(
-                                            "无法授权。请检查条目是否唯一、本机连接目录是否可用。",
-                                        ),
-                                    }
-                                }
-                            },
-                        )
-                    })),
-            );
-    } else {
-        area = area.child(label(
-            "自动登录需要明确的用户名、有效主机和单行密码。",
-            13.,
-            MUTED,
-        ));
-    }
-    #[cfg(target_os = "macos")]
-    if st.read(|s| !s.is_demo()) {
-        if e.agent_key.is_some() || !e.account.is_empty() {
-            area = area.child(agent_tools(st, e));
-        }
+    if e.agent_key.is_some() && st.read(|s| !s.is_demo()) {
+        // Keep access to keys embedded by older versions. New server records have no key workflow.
+        area = area.child(agent_tools(st, e));
     }
     for a in &e.attachments {
         if let Some(k) = key_attachment(a) {
@@ -249,17 +145,7 @@ pub fn tools(st: Store, e: &Entry) -> View {
                 }));
         }
     }
-    area.child(action("导入 Ed25519 公钥", false, move || {
-        pick(
-            st,
-            OpenDialog::files().filter(FileFilter::new("OpenSSH public key", ["pub"])),
-            move |p| {
-                if edit_item(st, id, |e| import(e, &p)) {
-                    st.say("SSH 公钥已保存。");
-                }
-            },
-        )
-    }))
+    area
 }
 #[cfg(target_os = "macos")]
 pub fn agent_tools(st: Store, e: &Entry) -> View {
@@ -409,7 +295,7 @@ fn key_export_form(st: Store, id: u64, show: Signal<bool>) -> View {
 pub fn agent_prompt(st: Store, p: std::rc::Rc<crate::key_agent::Prompt>) -> View {
     let pass = signal(String::new());
     let yes = p.clone();
-    use crate::ssh_login::approval::Choice;
+    use crate::key_agent::Choice;
     let mode = signal(0u8);
     let hours = signal("1".to_owned());
     let error = signal(String::new());
@@ -513,17 +399,18 @@ mod tests {
         assert!(command("localhost", "a b").is_err());
     }
     #[test]
-    fn import_validates_deduplicates_and_matches_openssh_fingerprint() {
+    fn existing_public_attachment_matches_openssh_fingerprint() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("qa.pub");
         let mut blob = b"\0\0\0\x0bssh-ed25519\0\0\0\x20".to_vec();
         blob.extend(0..32);
         let line = format!("ssh-ed25519 {} test fixture\n", BASE64.encode(&blob));
         std::fs::write(&path, &line).unwrap();
-        let mut e = Entry::blank(Kind::Server);
-        import(&mut e, &path).unwrap();
-        assert!(import(&mut e, &path).is_err());
-        let key = key_attachment(&e.attachments[0]).unwrap();
+        let key = key_attachment(&Attachment {
+            name: "qa.pub".into(),
+            encoded: BASE64.encode(line.as_bytes()),
+        })
+        .unwrap();
         let info = std::process::Command::new("/usr/bin/ssh-keygen")
             .args(["-E", "sha256", "-lf"])
             .arg(&path)
@@ -544,7 +431,5 @@ mod tests {
         ] {
             assert!(public_key(input.as_bytes()).is_err());
         }
-        e.archived = true;
-        assert!(import(&mut e, &path).is_err());
     }
 }

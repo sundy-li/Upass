@@ -33,9 +33,7 @@ mod recorder;
 mod settings;
 mod ssh;
 #[cfg(target_os = "macos")]
-mod ssh_login;
-#[cfg(target_os = "macos")]
-pub use ssh_login::cli as ssh_cli;
+mod ssh_socket;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -80,28 +78,13 @@ pub fn App() -> impl IntoElement {
         }
     });
     #[cfg(target_os = "macos")]
-    match ssh_login::approval::Broker::start() {
-        Ok(b) => st.password_broker.set(Some(std::rc::Rc::new(b))),
-        Err(_) => st.say("按请求授权 SSH 密码登录未启动，请检查其他 Upass 实例。"),
-    }
-    #[cfg(target_os = "macos")]
     set_interval(Duration::from_millis(50), move || {
-        if let Some(b) = st.password_broker.get_untracked() {
-            b.poll(st);
-        }
         if let Some(agent) = st.agent.get_untracked() {
             if privacy::expired() {
                 st.lock();
                 return;
             }
             agent.poll(st);
-        }
-        if let Some(g) = st.ssh_grant.get_untracked() {
-            if privacy::expired() {
-                st.lock();
-            } else if g.poll(st) {
-                st.ssh_grant.set(None);
-            }
         }
     });
     #[cfg(target_os = "macos")]
@@ -178,15 +161,6 @@ pub fn App() -> impl IntoElement {
             )
     };
     view().flex_1().child(quick).child(dynamic(move || {
-        #[cfg(target_os = "macos")]
-        if let Some(p) = st.password_prompt.get() {
-            return view()
-                .flex_1()
-                .bg(ui::PAPER)
-                .justify_center()
-                .items_center()
-                .child(ssh_login::approval::form(st, p));
-        }
         // Rebuild presentation on explicit preference changes, never on a system color change.
         st.prefs.get();
         view().flex_1().bg(ui::PAPER).child(

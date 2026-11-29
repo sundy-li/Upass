@@ -23,12 +23,7 @@ func main() {
 	must(err)
 	signer, err := ssh.NewSignerFromKey(key)
 	must(err)
-	cfg := &ssh.ServerConfig{PasswordCallback: func(c ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
-		if c.User() == "qa" && string(p) == "synthetic-ssh-fixture" {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("wrong fixture password")
-	}}
+	cfg := &ssh.ServerConfig{}
 	cfg.PublicKeyCallback = func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 		line, err := os.ReadFile(filepath.Join(root, "agent.pub"))
 		if err == nil && c.User() == "qa" {

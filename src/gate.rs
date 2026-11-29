@@ -62,6 +62,32 @@ fn choose(st: Store, choosing: Signal<bool>, restore: Signal<Option<PathBuf>>) -
                 )),
         )
 }
+#[cfg(target_os = "macos")]
+#[derive(Debug, PartialEq, Eq)]
+enum AutoUnlock {
+    Wait,
+    Skip,
+    Prompt,
+}
+#[cfg(target_os = "macos")]
+fn auto_unlock(active: bool, recently_used: bool, already_attempted: bool) -> AutoUnlock {
+    if already_attempted {
+        AutoUnlock::Skip
+    } else if active && recently_used {
+        AutoUnlock::Prompt
+    } else {
+        AutoUnlock::Wait
+    }
+}
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn auto_touch_id_waits_for_foreground_and_does_not_repeat_or_interrupt_password() {
+    use AutoUnlock::*;
+    assert_eq!(auto_unlock(false, true, false), Wait);
+    assert_eq!(auto_unlock(true, false, false), Wait);
+    assert_eq!(auto_unlock(true, true, false), Prompt);
+    assert_eq!(auto_unlock(true, true, true), Skip);
+}
 pub fn gate(st: Store) -> impl IntoElement {
     let choosing = signal(false);
     let restore = signal(None::<PathBuf>);
@@ -163,6 +189,8 @@ pub fn gate(st: Store) -> impl IntoElement {
                     "设置一个只有你知道的主密码。无需注册，也没有找回密码的后门。"
                 } else if is_restore {
                     "输入创建备份时的主密码。验证成功后才会写入本机。"
+                } else if cfg!(target_os = "macos") && bio_dir.is_some() {
+                    "将手指放在触控 ID 上解锁，也可以输入主密码。"
                 } else {
                     "输入主密码，解锁这台设备上的私人保管库。"
                 },
@@ -249,35 +277,100 @@ pub fn gate(st: Store) -> impl IntoElement {
             );
         if let Some(path) = bio_dir {
             let busy = signal(false);
-            f = f.child(action("使用生物验证解锁", false, move || {
+            let name = vault_name.clone();
+            let start = std::rc::Rc::new(move || {
                 if busy.get_untracked() {
                     return;
                 }
                 busy.set(true);
                 err.set(String::new());
                 let path = path.clone();
+                let name = name.clone();
                 let epoch = st.epoch.get_untracked();
                 #[cfg(target_os = "macos")]
+                st.bio_attempt.set(Some((epoch, name.clone())));
+                #[cfg(target_os = "macos")]
                 let generation = crate::privacy::lock_generation();
+                #[cfg(target_os = "macos")]
+                let Some(widget) = crate::biometry::embedded::Gate::start() else {
+                    busy.set(false);
+                    return;
+                };
                 spawn(async move {
+                    #[cfg(target_os = "macos")]
+                    let result = {
+                        let id = widget.0;
+                        blocking(move || {
+                            vault::PendingUnlock::prepare(path, |blob| {
+                                crate::biometry::embedded::unwrap(id, blob)
+                            })
+                        })
+                        .await
+                    };
+                    #[cfg(not(target_os = "macos"))]
                     let result = blocking(move || Session::unlock_biometric(&path)).await;
                     // A background transition, another unlock or a disposed gate invalidates the prompt.
                     if !busy.try_set(false)
                         || epoch != st.epoch.get_untracked()
+                        || st.vault_name.get_untracked() != name
+                        || st.page.get_untracked() != crate::state::Page::Browse
+                        || st.session.with_untracked(Option::is_some)
+                        || choosing.get_untracked()
+                        || restore.get_untracked().is_some()
                         || lifecycle() == nsh_core::platform::Lifecycle::Background
                     {
                         return;
                     }
                     #[cfg(target_os = "macos")]
-                    if generation != crate::privacy::lock_generation() {
+                    if generation != crate::privacy::lock_generation() || !widget.valid() {
                         return;
                     }
+                    #[cfg(target_os = "macos")]
+                    let result = result.map(|r| r.and_then(|pending| pending.finish()));
                     match result {
                         Ok(Ok(s)) => st.begin(s),
                         _ => err.set(crate::biometry::FAILED.into()),
                     }
                 });
-            }));
+            });
+            #[cfg(target_os = "macos")]
+            {
+                let start = start.clone();
+                let ticket = (st.epoch.get_untracked(), vault_name.clone());
+                // Owned by this form. Let it paint first, and never show system UI
+                // over another application. A UI rebuild or cancelled sheet must not re-prompt.
+                spawn(async move {
+                    loop {
+                        timer(std::time::Duration::from_millis(200)).await;
+                        if st.epoch.get_untracked() != ticket.0
+                            || st.vault_name.get_untracked() != ticket.1
+                            || st.page.get_untracked() != crate::state::Page::Browse
+                            || choosing.get_untracked()
+                            || restore.get_untracked().is_some()
+                            || st.session.with_untracked(Option::is_some)
+                        {
+                            break;
+                        }
+                        match auto_unlock(
+                            lifecycle() == nsh_core::platform::Lifecycle::Active,
+                            crate::privacy::ready_for_touch_id(),
+                            st.bio_attempt
+                                .with_untracked(|last| last.as_ref() == Some(&ticket)),
+                        ) {
+                            AutoUnlock::Wait => continue,
+                            AutoUnlock::Skip => {
+                                st.bio_attempt.set(Some(ticket));
+                                break;
+                            }
+                            AutoUnlock::Prompt => {
+                                start();
+                                break;
+                            }
+                        }
+                    }
+                });
+            }
+            f = f.child(action("使用生物验证解锁", false, move || start()));
         }
         f.child(
             row()

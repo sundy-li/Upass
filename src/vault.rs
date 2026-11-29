@@ -24,6 +24,8 @@ mod agent_key;
 #[cfg(all(test, target_os = "macos"))]
 mod agent_key_tests;
 mod biometric;
+#[cfg(target_os = "macos")]
+pub(crate) use biometric::PendingUnlock;
 pub use biometric::enrolled;
 mod exchange;
 mod rotation;
