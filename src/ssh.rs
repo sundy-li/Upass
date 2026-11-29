@@ -402,27 +402,18 @@ mod tests {
     }
     #[test]
     fn existing_public_attachment_matches_openssh_fingerprint() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("qa.pub");
         let mut blob = b"\0\0\0\x0bssh-ed25519\0\0\0\x20".to_vec();
         blob.extend(0..32);
         let line = format!("ssh-ed25519 {} test fixture\n", BASE64.encode(&blob));
-        std::fs::write(&path, &line).unwrap();
         let key = key_attachment(&Attachment {
             name: "qa.pub".into(),
             encoded: BASE64.encode(line.as_bytes()),
         })
         .unwrap();
-        let info = std::process::Command::new("/usr/bin/ssh-keygen")
-            .args(["-E", "sha256", "-lf"])
-            .arg(&path)
-            .output()
-            .unwrap();
-        assert!(info.status.success());
-        assert!(
-            String::from_utf8(info.stdout)
-                .unwrap()
-                .contains(&key.fingerprint)
+        // Known answer from `ssh-keygen -E sha256 -lf` for this fixed public key.
+        assert_eq!(
+            key.fingerprint,
+            "SHA256:ZkAslGjFiUHdGf/WUL8rQvkib4PTvQatUV0OUQSncCA"
         );
         assert!(!key.line.contains("fixture"));
         for input in [

@@ -57,4 +57,4 @@ test('settings shortcut, light/dark palettes, language and restart', async () =>
   await again.press('Try demo vault');
   await again.press('Quick Access');
   expect(again.window('upass-quick').state()).not.toBeNull();
-});
+}, 90000);

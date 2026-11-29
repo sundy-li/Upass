@@ -59,4 +59,4 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await again.press("创建保管库");
   await again.waitFor("从第一个条目开始");
   expect(again.texts()).not.toContain("Persisted QA");
-});
+}, 120000); // Multiple debug-mode Argon2 operations on a hosted runner.

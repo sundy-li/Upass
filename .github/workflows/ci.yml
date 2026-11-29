@@ -69,6 +69,11 @@ jobs:
           & $installer
           Join-Path $env:NSH_INSTALL_DIR 'bin' | Out-File $env:GITHUB_PATH -Append -Encoding utf8
           'RUST_MIN_STACK=268435456' | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Share the Metal build path between tests and the macOS kit
+        if: matrix.target == 'macos'
+        run: |
+          echo "MLX_RS_METAL_PATH=$PWD/target/upass-metal-jit" >> "$GITHUB_ENV"
+          echo 'CMAKE_OSX_DEPLOYMENT_TARGET=14.0' >> "$GITHUB_ENV"
       - run: nsh --version
       - name: Formatting, lint and desktop unit tests
         if: matrix.target == 'macos' || matrix.target == 'windows'
