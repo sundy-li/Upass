@@ -1,9 +1,14 @@
 // Non-shipping QA binary. Exercise the real Store, broker, launcher and askpass roles
 // in one executable (production requires that both peers have the same binary).
+#[cfg(target_os = "macos")]
 #[link(name = "upass_bio", kind = "static")]
+unsafe extern "C" {}
+#[cfg(target_os = "macos")]
 #[link(name = "upass_privacy", kind = "static")]
 unsafe extern "C" {}
+#[cfg(target_os = "macos")]
 include!("../src/lib.rs");
+#[cfg(target_os = "macos")]
 #[component]
 fn SshProbe() -> impl IntoElement {
     let st = Store::new();
@@ -77,6 +82,11 @@ fn SshProbe() -> impl IntoElement {
     });
     view()
 }
+#[cfg(not(target_os = "macos"))]
+fn main() {
+    eprintln!("This AppKit QA probe requires macOS.");
+}
+#[cfg(target_os = "macos")]
 fn main() -> std::process::ExitCode {
     let home = std::env::var("HOME").unwrap();
     assert!(
