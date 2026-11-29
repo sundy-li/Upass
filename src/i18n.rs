@@ -103,6 +103,16 @@ pub fn tr(s: &str) -> &str {
         "组合无效，请重新按键。" => "Invalid combination. Try again.",
         "请按下新的组合键…" => "Press your new shortcut…",
         "快速搜索条目" => "Quick search items",
+        "搜索条目操作" => "Filter actions",
+        "没有匹配的操作" => "No matching actions",
+        "条目操作" => "Actions",
+        "条目详情" => "Inspector",
+        "保管库视图" => "Library views",
+        "上一条" => "Previous item",
+        "下一条" => "Next item",
+        "↑ ↓ 选择　↵ 执行操作" => "↑ ↓ Select   ↵ Run action",
+        "↑ ↓ 选择　↵ 查看操作" => "↑ ↓ Select   ↵ Show actions",
+        "Esc 返回搜索" => "Esc Back to results",
         "无法注册此快捷键，可能已被占用。请更换组合。" => {
             "Shortcut unavailable; it may already be in use. Choose another combination."
         }

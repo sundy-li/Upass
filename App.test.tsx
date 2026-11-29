@@ -124,6 +124,17 @@ test("tag filters, empty labels, inherited tags and Escape return", async () => 
   await app.waitFor("Tagged example");
 });
 
+test('inspector steps through the filtered index and masks the next record', async()=>{
+  const app=await open('.', {width:890,height:700});await app.press('体验演示库');
+  await app.press('收藏夹');await app.type('搜索名称、账号、标签','example.test');
+  await app.press('label:显示');await app.waitFor('demo-only-short');
+  await app.press('label:下一条');await app.waitFor('lin@example.test');
+  expect(app.count('label:隐藏')).toBe(0);expect(app.enabled('label:下一条')).toBe(false);
+  expect(app.value('搜索名称、账号、标签')).toBe('example.test');
+  await app.press('label:上一条');expect(app.enabled('label:上一条')).toBe(false);
+  expect(app.count('label:显示')).toBe(1);
+});
+
 test("quick access is a separate dismissible window", async()=>{
   const app=await open(".",{width:1040,height:740});expect(app.window("upass-quick").state()).toBeNull();
   await app.press("体验演示库");const quick=app.texts().find(t=>t.startsWith("快速取用"));expect(!!quick).toBe(true);
@@ -132,6 +143,10 @@ test("quick access is a separate dismissible window", async()=>{
   expect(app.value('快速搜索条目')).toBe('git');
   await app.waitFor('Git 仓库    lin@example.test');
   expect(app.texts()).not.toContain('Arc 工作空间    studio@example.test');
+  await app.keyboard.press('enter');await app.waitFor('条目操作');
+  await app.keyboard.press('z');await app.waitFor('没有匹配的操作');
+  await app.keyboard.press('escape');await app.waitFor('Git 仓库    lin@example.test');
+  expect(app.value('快速搜索条目')).toBe('git');
   await app.keyboard.press('z');
   await app.waitFor('没有匹配的条目');
   for(let i=0;i<4;i++) await app.keyboard.press('backspace');

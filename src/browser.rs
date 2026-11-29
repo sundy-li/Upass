@@ -54,7 +54,34 @@ pub fn browse(st: Store) -> impl IntoElement {
             st.page.set(Page::Import);
         })
     };
-    const INDEX_W: f32 = 245.;
+    const DESKTOP: bool = cfg!(target_os = "macos");
+    const INDEX_W: f32 = if DESKTOP { 272. } else { 245. };
+    let scope_name = move || match st.filter.get() {
+        Filter::Tag(name) => name,
+        f => tr(f.label()).to_owned(),
+    };
+    let list_ref = element_ref();
+    let position = computed(move || {
+        current
+            .get()
+            .and_then(|id| ids.with(|v| v.iter().position(|&i| i == id)))
+    });
+    let step = move |delta: isize| {
+        if mode.get_untracked() != Inspector::Detail {
+            return;
+        }
+        let Some(i) = position
+            .get_untracked()
+            .and_then(|p| p.checked_add_signed(delta))
+        else {
+            return;
+        };
+        if let Some(id) = ids.with_untracked(|v| v.get(i).copied()) {
+            st.selected.set(Some(id));
+            st.say("");
+            list_ref.scroll_to_index(i as u32, percentage(0.5), px(0.), false);
+        }
+    };
     #[cfg(not(target_os = "android"))]
     let toolbar = row()
         .h(px(54.))
@@ -63,29 +90,53 @@ pub fn browse(st: Store) -> impl IntoElement {
         .border_b_1()
         .border_color(LINE)
         .pr_3()
-        .child(
-            row()
-                .when(!MOBILE, |v| v.w(px(INDEX_W)))
-                .when(MOBILE, |v| v.flex_1())
-                .px_3()
-                .child(
-                    field("搜索名称、账号、标签", st.query, false)
-                        .placeholder(if english() { "Search" } else { "搜索" })
-                        .h(px(32.))
-                        .pl(px(32.))
-                        .flex_1()
-                        .element_ref(&search),
-                )
-                .child(
-                    view()
-                        .absolute()
-                        .left(px(21.))
-                        .top(px(8.))
-                        .pointer_events(PointerEvents::None)
-                        .accessibility_elements_hidden(true)
-                        .child(glyph("search", 16., false)),
-                ),
-        )
+        .when(DESKTOP, |v| {
+            v.child(
+                row()
+                    .flex_1()
+                    .px_3()
+                    .child(mark(17.))
+                    .child(
+                        label(
+                            if demo {
+                                tr("演示库").to_owned()
+                            } else {
+                                st.vault_name.get_untracked()
+                            },
+                            13.,
+                            MUTED,
+                        )
+                        .number_of_lines(1),
+                    )
+                    .child(label("/", 13., MUTED))
+                    .child(title(scope_name, 14.).number_of_lines(1)),
+            )
+        })
+        .when(!DESKTOP, |v| {
+            v.child(
+                row()
+                    .when(!MOBILE, |v| v.w(px(INDEX_W)))
+                    .when(MOBILE, |v| v.flex_1())
+                    .px_3()
+                    .child(
+                        field("搜索名称、账号、标签", st.query, false)
+                            .placeholder(if english() { "Search" } else { "搜索" })
+                            .h(px(32.))
+                            .pl(px(32.))
+                            .flex_1()
+                            .element_ref(&search),
+                    )
+                    .child(
+                        view()
+                            .absolute()
+                            .left(px(21.))
+                            .top(px(8.))
+                            .pointer_events(PointerEvents::None)
+                            .accessibility_elements_hidden(true)
+                            .child(glyph("search", 16., false)),
+                    ),
+            )
+        })
         .child(icon_action("新建条目", "plus", false, false, new_entry))
         .child(dynamic(move || {
             let id = current.get();
@@ -99,7 +150,7 @@ pub fn browse(st: Store) -> impl IntoElement {
                 }
             })
         }))
-        .when(!cfg!(target_os = "android"), |v| v.child(view().flex_1()))
+        .when(!DESKTOP, |v| v.child(view().flex_1()))
         .child(icon_action(
             if demo { "退出演示" } else { "立即锁定" },
             "lock",
@@ -139,8 +190,20 @@ pub fn browse(st: Store) -> impl IntoElement {
             row()
                 .h(px(36.))
                 .px_3()
-                .child(mark(18.))
-                .child(label(vault, 12., MUTED).number_of_lines(1).flex_1()),
+                .when(!DESKTOP, |v| v.child(mark(18.)))
+                .child(
+                    label(
+                        if DESKTOP {
+                            tr("保管库视图").to_owned()
+                        } else {
+                            vault
+                        },
+                        12.,
+                        MUTED,
+                    )
+                    .number_of_lines(1)
+                    .flex_1(),
+                ),
         );
     let pick_filter = move |f: Filter| {
         navigate(mode, move || {
@@ -277,7 +340,10 @@ pub fn browse(st: Store) -> impl IntoElement {
                     },
                     row()
                         .child(dynamic(move || {
-                            badge(meta.get().map(|x| x.1).unwrap_or_default(), 34.)
+                            badge(
+                                meta.get().map(|x| x.1).unwrap_or_default(),
+                                if DESKTOP { 29. } else { 34. },
+                            )
                         }))
                         .child(
                             view()
@@ -286,17 +352,20 @@ pub fn browse(st: Store) -> impl IntoElement {
                                 .child(
                                     label(
                                         move || meta.get().map(|x| x.0).unwrap_or_default(),
-                                        16.,
+                                        if DESKTOP { 14. } else { 16. },
                                         INK,
                                     )
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .number_of_lines(1),
                                 )
-                                .child(label(
-                                    move || meta.get().map(|x| x.3).unwrap_or_default(),
-                                    13.,
-                                    MUTED,
-                                )),
+                                .child(
+                                    label(
+                                        move || meta.get().map(|x| x.3).unwrap_or_default(),
+                                        13.,
+                                        MUTED,
+                                    )
+                                    .number_of_lines(1),
+                                ),
                         )
                         .child(when(
                             move || meta.get().is_some_and(|x| x.2),
@@ -305,8 +374,9 @@ pub fn browse(st: Store) -> impl IntoElement {
                 ))
         },
     )
+    .element_ref(&list_ref)
     .keys(move || ids.get())
-    .estimated_item_size(px(64.))
+    .estimated_item_size(px(if DESKTOP { 50. } else { 64. }))
     .flex_1();
     let index = view()
         .test_id("entry-list")
@@ -319,31 +389,21 @@ pub fn browse(st: Store) -> impl IntoElement {
         .child(
             row()
                 .justify_between()
-                .child(
-                    title(
-                        move || match st.filter.get() {
-                            Filter::Tag(name) => name,
-                            f => tr(f.label()).to_owned(),
-                        },
-                        21.,
-                    )
-                    .flex_1()
-                    .number_of_lines(1),
-                )
+                .child(title(scope_name, 21.).flex_1().number_of_lines(1))
                 .child(label(
                     move || format!("{:02}", ids.with(|v| v.len())),
                     15.,
                     MUTED,
                 )),
         )
-        .when(cfg!(target_os = "android"), |v| {
+        .when(DESKTOP || cfg!(target_os = "android"), |v| {
             v.child(
                 row()
                     .gap_1()
                     .child(
                         field("搜索名称、账号、标签", st.query, false)
                             .placeholder(tr("搜索当前列表"))
-                            .h(px(48.))
+                            .h(px(if DESKTOP { 32. } else { 48. }))
                             .flex_1()
                             .element_ref(&search),
                     )
@@ -357,7 +417,7 @@ pub fn browse(st: Store) -> impl IntoElement {
                     )),
             )
             .child(when(
-                move || ids.with(Vec::is_empty),
+                move || !DESKTOP && ids.with(Vec::is_empty),
                 move || {
                     view()
                         .gap_2()
@@ -732,11 +792,52 @@ pub fn browse(st: Store) -> impl IntoElement {
         }
         view().flex_1().flex_row().child(rail).child(
             view().flex_1().child(toolbar).child(
-                view()
-                    .flex_row()
-                    .flex_1()
-                    .child(index)
-                    .child(view().flex_1().bg(PAPER).child(inspector)),
+                view().flex_row().flex_1().child(index).child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .bg(PAPER)
+                        .when(DESKTOP, |v| {
+                            v.child(dynamic(move || {
+                                let pos = position.get();
+                                let n = ids.with(Vec::len);
+                                let editing = mode.get() != Inspector::Detail;
+                                if !editing {
+                                    // AppKit retains arrow keys in text fields. In the index,
+                                    // both buttons and arrow keys traverse the same visible IDs.
+                                    on_key("up", move |_| step(-1));
+                                    on_key("down", move |_| step(1));
+                                }
+                                row()
+                                    .px_3()
+                                    .h(px(40.))
+                                    .bg(CARD)
+                                    .border_b_1()
+                                    .border_color(LINE)
+                                    .child(over("条目详情").flex_1())
+                                    .child(label(
+                                        format!("{} / {n}", pos.map_or(0, |p| p + 1)),
+                                        12.,
+                                        MUTED,
+                                    ))
+                                    .child(icon_action(
+                                        "上一条",
+                                        "previous",
+                                        false,
+                                        editing || pos.unwrap_or(0) == 0,
+                                        move || step(-1),
+                                    ))
+                                    .child(icon_action(
+                                        "下一条",
+                                        "next",
+                                        false,
+                                        editing || pos.is_none_or(|p| p + 1 >= n),
+                                        move || step(1),
+                                    ))
+                            }))
+                        })
+                        .child(inspector),
+                ),
             ),
         )
     }

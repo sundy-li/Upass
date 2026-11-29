@@ -126,9 +126,23 @@ __attribute__((constructor)) static void probe(void) {
                                          !find(quick.contentView,
                                                @"Arc 工作空间")) {
                                        shot(quick, @"filtered.png");
+                                       key(quick, @"\r", 36);
+                                       stage = 10;
+                                     }
+                                     break;
+                                   case 10:
+                                     if (visible(find(quick.contentView, @"复制用户名"))) {
+                                       shot(quick, @"actions.png");
+                                       key(quick, @"\033", 53);
+                                       stage++;
+                                     }
+                                     break;
+                                   case 11:
+                                     if (ready(quick) && visible(find(quick.contentView, @"Git 仓库")) &&
+                                         !find(quick.contentView, @"Arc 工作空间")) {
                                        [main deminiaturize:nil];
                                        [main makeKeyAndOrderFront:nil];
-                                       stage++;
+                                       stage = 5;
                                      }
                                      break;
                                    case 5:
@@ -167,7 +181,7 @@ __attribute__((constructor)) static void probe(void) {
                                        shot(quick, @"empty.png");
                                        puts("PASS: inactive/minimized app, "
                                             "real field editor, default rows, "
-                                            "filtered rows, repeat summon, "
+                                            "filtered rows, contextual actions, Esc restores search, repeat summon, "
                                             "visible empty state");
                                        exit(0);
                                      }

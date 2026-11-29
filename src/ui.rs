@@ -115,6 +115,8 @@ pub fn glyph(name: &str, size: f32, rail: bool) -> impl IntoElement {
     let d = match name {
         "more" => "M5 11v2 M12 11v2 M19 11v2",
         "exchange" => "M3 7h16m-5-5 5 5-5 5 M21 17H5m5-5-5 5 5 5",
+        "previous" => "m14 5-7 7 7 7",
+        "next" => "m10 5 7 7-7 7",
         "back" => "M20 12H4m7-7-7 7 7 7",
         "close" => "m6 6 12 12 M18 6 6 18",
         "plus" => "M12 5v14 M5 12h14",
@@ -323,7 +325,7 @@ pub fn nav(
         .into_element()
 }
 pub fn item_button(
-    selected: impl Fn() -> bool + 'static,
+    selected: impl Fn() -> bool + Copy + 'static,
     run: impl Fn() + 'static,
     body: impl IntoElement,
 ) -> impl IntoElement {
@@ -331,9 +333,14 @@ pub fn item_button(
         .on_press(run)
         .w_full()
         .px_3()
-        .h(px(64.))
+        .h(px(if cfg!(target_os = "macos") { 50. } else { 64. }))
+        .selected(Prop::bind(selected))
         .justify_center()
-        .rounded(px(9.))
+        .rounded(px(if cfg!(target_os = "macos") { 4. } else { 9. }))
+        .when(cfg!(target_os = "macos"), |v| {
+            v.border_l(px(3.))
+                .border_color(move || if selected() { GREEN } else { CARD })
+        })
         .bg(move || if selected() { WASH } else { CARD })
         .hover(|s| s.bg(WASH))
         .active(|s| s.opacity(0.76))
