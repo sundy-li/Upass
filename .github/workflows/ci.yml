@@ -27,7 +27,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: macos, os: macos-15, artifact: 'dist/Upass-*-macOS-*.zip*' }
+          - target: macos
+            os: macos-15
+            artifact: |
+              dist/Upass-*-macOS-*.zip*
+              dist/field-label-v1.upmodel
           - { target: windows, os: windows-2022, artifact: dist/windows/Upass.zip }
           - { target: ios, os: macos-15, artifact: dist/ios/Upass-ios-unsigned.zip }
           - { target: android, os: ubuntu-24.04, artifact: 'dist/android/*-arm64-v8a-debug.apk' }
@@ -76,6 +80,8 @@ jobs:
           qa/run-macos.sh
       - name: Package macOS
         if: matrix.target == 'macos'
+        env:
+          UPASS_FIELD_MODEL_URL: ${{ vars.UPASS_FIELD_MODEL_URL }}
         run: scripts/package-macos.sh
       - name: Package Windows
         if: matrix.target == 'windows'

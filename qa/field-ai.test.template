@@ -1,0 +1,21 @@
+import { expect, open, test } from 'nsh/test';
+
+// run-macos.sh installs the verified test pack in a private QA root, not the user's library.
+test('local AI paste fills a draft and never saves without confirmation', async () => {
+  const app = await open('.', {width: 1180, height: 900});
+  await app.press('体验演示库');
+  await app.press('label:新建条目');
+  await app.press('AI 一键录入');
+  const account = 'fixture@example.test';
+  await app.paste('粘贴登录记录', {text: `Example Mail:  用户：${account}   密码：{{fixture:!}}`});
+  await app.waitFor('已填入草稿，请核对后保存。');
+  expect(app.value('条目名称')).toBe('Example Mail');
+  expect(app.value('账号或姓名')).toBe(account);
+  await app.press('放弃修改');
+  expect(app.texts()).not.toContain('Example Mail');
+  await app.press('label:新建条目');
+  await app.press('AI 一键录入');
+  await app.press('移除模型');
+  await app.waitFor('获取模型并启用');
+  expect(app.texts()).not.toContain('识别并填入草稿');
+});

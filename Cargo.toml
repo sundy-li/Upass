@@ -30,6 +30,11 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { version = "=0.5.1", default-features = false }
 
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+regex = "1"
+futures-channel = "0.3"
+mlx-rs = { version = "=0.34.0", default-features = false, features = ["metal-jit", "accelerate"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21.1"
 

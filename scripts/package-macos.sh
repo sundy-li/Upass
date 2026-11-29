@@ -4,6 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]] || { echo 'Build this preview on macOS.' >&2; exit 1; }
+if [[ $(uname -m) == arm64 ]]; then
+  export MLX_RS_METAL_PATH="$PWD/target/upass-metal-jit" MACOSX_DEPLOYMENT_TARGET=14.0 CMAKE_OSX_DEPLOYMENT_TARGET=14.0
+  mkdir -p "$MLX_RS_METAL_PATH"
+fi
 cargo build --locked --release --bin nsh-app-upass
 nsh package --target macos --out dist
 app=dist/Upass.app
@@ -15,6 +19,9 @@ plist="$app/Contents/Info.plist"
 for unused in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
   /usr/libexec/PlistBuddy -c "Delete :$unused" "$plist" 2>/dev/null || :
 done
+if [[ $(uname -m) == arm64 ]]; then
+  install -m 644 "$MLX_RS_METAL_PATH/mlx.metallib" "$app/Contents/Resources/mlx.metallib"
+fi
 codesign --force --options runtime --sign - "$app"
 codesign --verify --strict --verbose=2 "$app"
 arch=$(uname -m)
@@ -36,6 +43,12 @@ install -m 644 docs/START-HERE.en.txt "$kit/START-HERE.en.txt"
 ditto -c -k --keepParent "$kit" "dist/$zip"
 unzip -tq "dist/$zip"
 (cd dist && shasum -a 256 "$zip" > "$zip.sha256" && shasum -a 256 -c "$zip.sha256")
+# Publish weights independently from the app ZIP. The fixed local delivery also
+# carries a sidecar so opting in works without a model hosting service.
+if [[ $(uname -m) == arm64 ]]; then
+  install -m 644 models/field-label-v1.upmodel dist/field-label-v1.upmodel
+  install -m 644 models/field-label-v1.upmodel "$kit/field-label-v1.upmodel"
+fi
 # Fixed delivery folder, preserving browser-managed files in extension/.
 ditto "$kit" dist/Upass-0.1.9
 codesign --verify --strict dist/Upass-0.1.9/Upass.app
