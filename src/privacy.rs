@@ -3,6 +3,7 @@ unsafe extern "C" {
     fn up_lock_generation() -> u64;
     fn up_touch();
     fn up_should_lock() -> bool;
+    fn up_ready_for_touch_id() -> bool;
     fn up_clear();
     fn up_copy(bytes: *const u8, length: usize) -> bool;
 }
@@ -14,6 +15,9 @@ pub fn start() {
 }
 pub fn touch() {
     unsafe { up_touch() }
+}
+pub fn ready_for_touch_id() -> bool {
+    unsafe { up_ready_for_touch_id() }
 }
 pub fn expired() -> bool {
     unsafe { up_should_lock() }

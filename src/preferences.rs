@@ -39,7 +39,7 @@ pub enum Language {
     Chinese,
     English,
 }
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
     pub mode: Mode,
@@ -47,6 +47,36 @@ pub struct Prefs {
     pub dark: Dark,
     pub language: Language,
     pub hotkey: crate::hotkey::Hotkey,
+    #[serde(default)]
+    pub ssh_agent: bool,
+    pub ssh_public_email: String,
+}
+/// Optional, single-token OpenSSH public-key comment. Never emit control characters.
+pub fn ssh_email(input: &str) -> Option<&str> {
+    if input.chars().any(char::is_control) {
+        return None;
+    }
+    let s = input.trim();
+    if s.is_empty() {
+        return Some("");
+    }
+    let (local, domain) = s.split_once('@')?;
+    (s.len() <= 254
+        && !local.is_empty()
+        && !domain.is_empty()
+        && !domain.contains('@')
+        && s.is_ascii()
+        && !s.bytes().any(|c| c.is_ascii_whitespace())
+        && domain.split('.').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+        && local
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".!#$%&'*+-/=?^_`{|}~".contains(&c)))
+    .then_some(s)
 }
 impl Prefs {
     pub fn load(root: &Path) -> Self {
@@ -165,6 +195,7 @@ mod tests {
             dark: Dark::Nord,
             language: Language::English,
             hotkey: crate::hotkey::Hotkey::Off,
+            ssh_public_email: "test+ssh@example.net".into(),
             ..Prefs::default()
         };
         p.save(dir).unwrap();

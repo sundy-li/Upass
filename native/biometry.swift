@@ -1,6 +1,10 @@
 import CryptoKit
 import Foundation
 import LocalAuthentication
+#if os(macOS)
+import AppKit
+import LocalAuthenticationEmbeddedUI
+#endif
 
 // No keychain access group or exportable private key is needed (including in
 // the ad-hoc Mac build). The SEP representation can only be used by this SEP.
@@ -27,12 +31,15 @@ private func wrappingKey(_ secret: SharedSecret) -> SymmetricKey {
     } catch { return 0 }
 }
 @_cdecl("up_bio_unwrap") public func unwrap(_ input: UnsafePointer<UInt8>, _ count: Int, _ out: UnsafeMutablePointer<UInt8>) -> Bool {
+    let context = LAContext()
+    context.localizedReason = "解锁 Upass 保管库"
+    context.localizedFallbackTitle = ""
+    defer { context.invalidate() }
+    return unseal(input, count, out, context)
+}
+private func unseal(_ input: UnsafePointer<UInt8>, _ count: Int, _ out: UnsafeMutablePointer<UInt8>, _ context: LAContext) -> Bool {
     do {
         let blob = try JSONDecoder().decode(Envelope.self, from: Data(bytes: input, count: count))
-        let context = LAContext()
-        context.localizedReason = "解锁 Upass 保管库"
-        context.localizedFallbackTitle = ""
-        defer { context.invalidate() }
         let enclave = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob.enclave, authenticationContext: context)
         let secret = try enclave.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: blob.peer))
         var key = try AES.GCM.open(AES.GCM.SealedBox(combined: blob.box), using: wrappingKey(secret))
@@ -42,3 +49,55 @@ private func wrappingKey(_ secret: SharedSecret) -> SymmetricKey {
         return true
     } catch { return false }
 }
+
+#if os(macOS)
+// NSH calls from its engine thread, key agreement from a worker. AppKit and
+// the ticket registry are main-queue confined. Never replace the first responder.
+private var nextTicket: UInt64 = 0
+private var gate: (id: UInt64, view: LAAuthenticationView, observers: [NSObjectProtocol])?
+private func dismiss(_ id: UInt64) {
+    guard let current = gate, current.id == id else { return }
+    gate = nil
+    for o in current.observers { NotificationCenter.default.removeObserver(o) }
+    current.view.context.invalidate()
+    current.view.removeFromSuperview()
+}
+private func onMain<T>(_ f: () -> T) -> T {
+    if Thread.isMainThread { return f() }
+    return DispatchQueue.main.sync(execute: f)
+}
+@_cdecl("up_gate_bio_start") public func gateStart() -> UInt64 {
+    onMain {
+        guard NSApp.isActive, let w = NSApp.keyWindow, w.title == "Upass", let host = w.contentView, w.isVisible, !w.isMiniaturized else { return 0 }
+        if let current = gate { dismiss(current.id) }
+        let context = LAContext()
+        context.localizedReason = "解锁 Upass 保管库"
+        context.localizedFallbackTitle = ""
+        let icon = LAAuthenticationView(context: context, controlSize: .regular)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(icon, positioned: .above, relativeTo: nil)
+        NSLayoutConstraint.activate([icon.topAnchor.constraint(equalTo: host.topAnchor, constant: 18), icon.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -20)])
+        nextTicket += 1
+        let id = nextTicket
+        let observers = [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: w, queue: .main) { _ in dismiss(id) }
+        }
+        gate = (id, icon, observers)
+        return id
+    }
+}
+@_cdecl("up_gate_bio_valid") public func gateValid(_ id: UInt64) -> Bool { onMain { gate?.id == id && NSApp.isActive && gate?.view.window?.isKeyWindow == true } }
+@_cdecl("up_gate_bio_end") public func gateEnd(_ id: UInt64) { onMain { dismiss(id) } }
+@_cdecl("up_gate_bio_unwrap") public func gateUnwrap(_ id: UInt64, _ input: UnsafePointer<UInt8>, _ count: Int, _ out: UnsafeMutablePointer<UInt8>) -> Bool {
+    guard !Thread.isMainThread, let context: LAContext = onMain({ gate?.id == id ? gate?.view.context : nil }) else { return false }
+    // Pair the visible icon with an explicit biometric policy evaluation. Only
+    // key agreement with the same authorized context can yield the vault key.
+    let done = DispatchSemaphore(value: 0)
+    var authenticated = false
+    context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: context.localizedReason) { ok, _ in authenticated = ok; done.signal() }
+    done.wait()
+    guard authenticated else { return false }
+    context.interactionNotAllowed = true // Never fall back to a modal prompt.
+    return unseal(input, count, out, context)
+}
+#endif

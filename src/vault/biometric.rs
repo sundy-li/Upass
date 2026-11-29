@@ -2,7 +2,7 @@ use super::*;
 use crate::biometry::{self, FAILED};
 use sha2::{Digest, Sha256};
 const WRAPPER: &str = "biometric-v1.local";
-fn id(dir: &Path, salt: &[u8; 16]) -> String {
+pub(super) fn id(dir: &Path, salt: &[u8; 16]) -> String {
     let mut hash = Sha256::new();
     hash.update(dir.as_os_str().as_encoded_bytes());
     hash.update(salt);
@@ -16,6 +16,34 @@ fn header(bytes: &[u8]) -> Result<[u8; 16]> {
         return Err(AUTH);
     }
     Ok(bytes[8..24].try_into().unwrap())
+}
+// Do not hold vault.lock while waiting for a finger: the password path must
+// be able to acquire it immediately. Finalize on the UI thread only after
+// the form's epoch, selected vault and native presentation still match.
+#[cfg(target_os = "macos")]
+pub(crate) struct PendingUnlock {
+    dir: PathBuf,
+    blob: Vec<u8>,
+    key: Key,
+}
+#[cfg(target_os = "macos")]
+impl PendingUnlock {
+    pub(crate) fn prepare(dir: PathBuf, get: impl FnOnce(&[u8]) -> Result<Key>) -> Result<Self> {
+        let blob = read(&dir.join(WRAPPER))?;
+        if blob.is_empty() || blob.len() > 8192 {
+            return Err(FAILED);
+        }
+        let key = get(&blob)?;
+        Ok(Self { dir, blob, key })
+    }
+    pub(crate) fn finish(self) -> Result<Session> {
+        Session::unlock_with(&self.dir, |_| {
+            if read(&self.dir.join(WRAPPER))? != self.blob {
+                return Err(FAILED);
+            }
+            Ok(self.key)
+        })
+    }
 }
 impl Session {
     pub fn enable_biometry(&self, password: &str) -> Result<()> {
@@ -105,6 +133,34 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pending_fingerprint_does_not_block_password_or_open_a_second_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let pass = "isolated test password";
+        let s = Session::create(dir, pass).unwrap();
+        let key = s.disk.as_ref().unwrap().key.clone();
+        drop(s);
+        std::fs::write(dir.join(WRAPPER), b"fixture").unwrap();
+        let mut password_session = None;
+        let pending = PendingUnlock::prepare(dir.into(), |_| {
+            password_session = Some(Session::unlock(dir, pass)?);
+            Ok(key.clone())
+        })
+        .unwrap();
+        assert!(pending.finish().is_err());
+        drop(password_session);
+        let pending = PendingUnlock::prepare(dir.into(), |_| Ok(key.clone())).unwrap();
+        std::fs::write(dir.join(WRAPPER), b"different enrollment").unwrap();
+        assert!(pending.finish().is_err());
+        assert!(
+            PendingUnlock::prepare(dir.into(), |_| Ok(key))
+                .unwrap()
+                .finish()
+                .is_ok()
+        );
+    }
     #[test]
     fn key_unlock_checks_lock_ciphertext_and_rotation() {
         let t = tempfile::tempdir().unwrap();

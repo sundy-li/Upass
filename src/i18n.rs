@@ -5,8 +5,44 @@ pub fn tr(s: &str) -> &str {
         return s;
     }
     match s {
+        "连接信息" => "Connection details",
+        "SSH 密钥" => "SSH Key",
+        "公钥导出邮箱（本机所有保管库）" => {
+            "Public key email (all vaults on this device)"
+        }
+        "保存公钥邮箱" => "Save public key email",
+        "复制或另存公钥时作为行末备注；留空则不添加。" => {
+            "Append as a comment when copying or saving public keys. Leave blank for no comment."
+        }
+        "公钥邮箱设置已保存。" => "Public key email setting saved.",
+        "请输入单个有效邮箱，或留空。" => {
+            "Enter one valid email address or leave it blank."
+        }
+        "导出加密私钥" => "Export encrypted private key",
+        "导出的副本可脱离 Upass 使用，锁库不会撤销它。请妥善保管文件和口令。" => {
+            "This copy works outside Upass. Locking the vault will not revoke it. Protect both the file and its passphrase."
+        }
+        "新文件口令" => "New file passphrase",
+        "确认文件口令" => "Confirm file passphrase",
+        "再次输入文件口令" => "Re-enter the file passphrase",
+        "验证并选择保存位置" => "Verify and choose destination",
+        "加密私钥已导出。" => "Encrypted private key exported.",
+        "文件口令至少需要 12 个字符，且不能包含换行。" => {
+            "Use at least 12 characters without line breaks for the file passphrase."
+        }
+        "两次输入的文件口令不一致。" => "File passphrases do not match.",
+        "无法生成加密私钥文件。" => "Could not create the encrypted private key.",
+        "导入 OpenSSH Ed25519 私钥" => "Import OpenSSH Ed25519 private key",
+        "私钥文件口令（未加密则留空）" => {
+            "Key passphrase (leave blank for unencrypted files)"
+        }
+        "文件口令" => "Key passphrase",
+        "另存公钥（.pub）" => "Save public key (.pub)",
         "输入主密码，解锁这台设备上的私人保管库。" => {
             "Enter your master password to unlock the vault on this device."
+        }
+        "将手指放在触控 ID 上解锁，也可以输入主密码。" => {
+            "Rest your finger on Touch ID to unlock, or enter your master password."
         }
         "使用生物验证解锁" => "Unlock with biometrics",
         "启用本库生物验证" => "Enable biometrics for this vault",

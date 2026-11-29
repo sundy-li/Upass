@@ -782,6 +782,10 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
                 ALERT,
             ));
         }
+        #[cfg(target_os = "macos")]
+        if kind == Kind::SshKey {
+            content = content.child(crate::ssh::agent_tools(st, &e));
+        }
         if kind == Kind::Server {
             content = content.child(crate::ssh::tools(st, &e));
         }

@@ -53,3 +53,35 @@ mod platform {
     }
 }
 pub use platform::*;
+
+#[cfg(target_os = "macos")]
+pub mod embedded {
+    use super::*;
+    unsafe extern "C" {
+        fn up_gate_bio_start() -> u64;
+        fn up_gate_bio_end(id: u64);
+        fn up_gate_bio_unwrap(id: u64, blob: *const u8, len: usize, out: *mut u8) -> bool;
+        fn up_gate_bio_valid(id: u64) -> bool;
+    }
+    pub struct Gate(pub u64);
+    impl Gate {
+        pub fn start() -> Option<Self> {
+            let id = unsafe { up_gate_bio_start() };
+            (id != 0).then_some(Self(id))
+        }
+        pub fn valid(&self) -> bool {
+            unsafe { up_gate_bio_valid(self.0) }
+        }
+    }
+    impl Drop for Gate {
+        fn drop(&mut self) {
+            unsafe { up_gate_bio_end(self.0) }
+        }
+    }
+    pub fn unwrap(id: u64, blob: &[u8]) -> Result<Key> {
+        let mut key = Zeroizing::new([0; 32]);
+        unsafe { up_gate_bio_unwrap(id, blob.as_ptr(), blob.len(), key.as_mut_ptr()) }
+            .then_some(key)
+            .ok_or(FAILED)
+    }
+}

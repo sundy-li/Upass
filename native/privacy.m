@@ -17,6 +17,11 @@ static NSPasteboard *board(void) {
 }
 // Only remember the app that invoked Quick Access. No keystrokes, clipboard reads or Accessibility permissions.
 static NSRunningApplication *previousApp;
+void up_agent_focus(void) {
+  dispatch_async(dispatch_get_main_queue(), ^{ [NSApp activateIgnoringOtherApps:YES];
+    for (NSWindow *w in NSApp.windows) if (w.canBecomeMainWindow && w.level == NSNormalWindowLevel) { [w deminiaturize:nil]; [w makeKeyAndOrderFront:nil]; break; }
+  });
+}
 void up_quick_activate(void) {
   void (^work)(void) = ^{ NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
     previousApp = app.processIdentifier != NSProcessInfo.processInfo.processIdentifier ? app : nil;
@@ -34,6 +39,13 @@ static _Atomic(unsigned long long) lastInput = 0;
 static unsigned long long nowSeconds(void) {
   return (unsigned long long)NSProcessInfo.processInfo.systemUptime;
 }
+// Don't show the biometric sheet just because the five-minute idle timer fired.
+// Returning to the app (or interacting with its lock screen) arms it again.
+static _Atomic(unsigned long long) lastForeground = 0;
+bool up_ready_for_touch_id(void) {
+  unsigned long long now = nowSeconds();
+  return now < atomic_load(&lastInput) + 300 || now < atomic_load(&lastForeground) + 5;
+}
 static void clearOwned(void) {
   if (owned >= 0 && board().changeCount == owned)
     [board() clearContents];
@@ -49,6 +61,9 @@ void up_privacy_start(void) {
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     lastInput = nowSeconds();
+    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+      atomic_store(&lastForeground,nowSeconds());
+    }];
     [NSEvent
         addLocalMonitorForEventsMatchingMask:(NSEventMaskKeyDown |
                                               NSEventMaskLeftMouseDown |

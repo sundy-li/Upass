@@ -13,6 +13,8 @@ mod hotkey;
 mod i18n;
 #[cfg(test)]
 mod import_tests;
+#[cfg(target_os = "macos")]
+mod key_agent;
 mod library;
 mod migration;
 mod model;
@@ -33,9 +35,7 @@ mod recorder;
 mod settings;
 mod ssh;
 #[cfg(target_os = "macos")]
-mod ssh_login;
-#[cfg(target_os = "macos")]
-pub use ssh_login::cli as ssh_cli;
+mod ssh_socket;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -81,12 +81,12 @@ pub fn App() -> impl IntoElement {
     });
     #[cfg(target_os = "macos")]
     set_interval(Duration::from_millis(50), move || {
-        if let Some(g) = st.ssh_grant.get_untracked() {
+        if let Some(agent) = st.agent.get_untracked() {
             if privacy::expired() {
                 st.lock();
-            } else if g.poll(st) {
-                st.ssh_grant.set(None);
+                return;
             }
+            agent.poll(st);
         }
     });
     #[cfg(target_os = "macos")]
@@ -104,10 +104,16 @@ pub fn App() -> impl IntoElement {
         on_key("mod+l", move |_| st.lock());
         view()
             .flex_1()
-            .child(dynamic(move || match st.page.get() {
-                Page::Browse => browser::browse(st).into_element(),
-                Page::Settings => settings::settings(st).into_element(),
-                Page::Rekey => settings::rekey(st).into_element(),
+            .child(dynamic(move || {
+                #[cfg(target_os = "macos")]
+                if let Some(p) = st.agent_prompt.get() {
+                    return ssh::agent_prompt(st, p).into_element();
+                }
+                match st.page.get() {
+                    Page::Browse => browser::browse(st).into_element(),
+                    Page::Settings => settings::settings(st).into_element(),
+                    Page::Rekey => settings::rekey(st).into_element(),
+                }
             }))
             .child(
                 ui::row()
