@@ -1,5 +1,7 @@
 # Upass · Private vault
 
+[Product website & screenshots](https://upass-vault.pages.dev/) · [macOS preview download](https://github.com/sundy-li/Upass/releases/tag/v0.4.0) · [Security design](docs/SECURITY.md)
+
 [简体中文](README.md) · **English**
 
 Upass is a local password manager built in Rust with [NSH 0.5.1](https://github.com/longbridge/nsh/tree/v0.5.1). It runs natively on macOS, Windows, Android and iOS. No account, server or online password check is required. **0.4.0 is a preview**, not an official Enpass client or an independently audited release. Start with the demo and keep an independent backup of your important credentials.

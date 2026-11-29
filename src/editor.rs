@@ -129,6 +129,41 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
                 ),
             ))
     });
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let paste_panel = if id.is_none() {
+        crate::field_ai::panel(st, move |mut draft| {
+            // Never replace manual edits (including edits made while MLX was working).
+            if [name, user, pass, site, otp, notes]
+                .iter()
+                .any(|s| s.with_untracked(|v| !v.is_empty()))
+                || fields.with_untracked(|v| !v.is_empty())
+            {
+                return Err("请在空白的新条目中使用 AI 录入。");
+            }
+            k.set(Kind::Login);
+            for (slot, value) in [
+                (name, &mut draft.title),
+                (user, &mut draft.user),
+                (pass, &mut draft.pass),
+                (site, &mut draft.site),
+                (otp, &mut draft.otp),
+                (notes, &mut draft.notes),
+            ] {
+                slot.set(std::mem::take(value));
+            }
+            fields.set(
+                std::mem::take(&mut draft.custom)
+                    .into_iter()
+                    .enumerate()
+                    .collect(),
+            );
+            Ok(())
+        })
+    } else {
+        view()
+    };
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    let paste_panel = view();
     let form = view()
         .w_full()
         .max_w(px(690.))
@@ -138,6 +173,7 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
                 .child(dynamic(move || badge(k.get(), 39.)))
                 .child(field("条目名称", name, false).auto_focus(true).flex_1()),
         )
+        .child(paste_panel)
         .child(types)
         .child(details)
         .child(when(
@@ -238,7 +274,9 @@ fn custom_fields(st: Store, fields: Signal<Vec<(usize, CustomField)>>) -> View {
                         st.say("最多 64 个自定义字段。");
                         return;
                     }
-                    let id = seq.get_untracked();
+                    let id = seq.get_untracked().max(
+                        fields.with_untracked(|v| v.iter().map(|(i, _)| i + 1).max().unwrap_or(0)),
+                    );
                     seq.set(id + 1);
                     fields.update(|v| v.push((id, CustomField::default())));
                 })),

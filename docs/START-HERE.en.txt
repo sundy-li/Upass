@@ -2,6 +2,8 @@ Upass · macOS / Chrome quick start
 
 1. Move the entire extracted folder to a permanent location. Open Upass.app and try the demo before entering real credentials. Rust, NSH and a remote service are not required. To switch the initial Chinese UI to English, press Command-comma, then choose 软件语言 → English.
 
+Optional local AI entry (Apple Silicon): choose New item → Local AI entry → Get model and enable. Leave the URL blank to use the field-label-v1.upmodel next to the app, or enter its HTTPS URL or select the file. Paste one login with label: value fields separated by newlines, tabs or two spaces. Review the draft before saving. Recognition is offline; Remove model disables it.
+
 2. Create or unlock a real vault. To opt in to Touch ID, open the vault settings, re-enter the master password under the lock/privacy controls and choose Enable biometrics for this vault. The lock screen then offers Unlock with biometrics. If Touch ID is unavailable or you cancel, use the master password. Changing the master password requires re-enrollment.
 
 3. Optional: in Chrome 123 or later, open chrome://extensions, enable Developer mode, choose Load unpacked and select the extension folder next to this file. Pin Upass to the toolbar. Do not move the folder while the extension is in use.

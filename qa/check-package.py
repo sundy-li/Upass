@@ -32,6 +32,9 @@ def check(archive, target):
                 require(info.get('NSFaceIDUsageDescription') and 'iPhoneOS' in info['CFBundleSupportedPlatforms'],
                         'Expected a device build with the Face ID usage description')
             else:
+                if 'arm64' in archive.name:
+                    require(z.getinfo(prefix + 'Resources/mlx.metallib').file_size > 0, 'Missing Metal runtime kernels')
+                    require(not any(n.endswith('.upmodel') for n in z.namelist()), 'Optional model unexpectedly bundled in app archive')
                 for f in (ROOT / 'extension').rglob('*'):
                     if f.is_file() and f.name != '.DS_Store' and '_metadata' not in f.parts:
                         require(z.read(f'Upass-{VERSION}/' + f.relative_to(ROOT).as_posix()) == f.read_bytes(),

@@ -579,6 +579,50 @@ pub fn tr(s: &str) -> &str {
         "保管库已变化，请重新预览导入。" => {
             "Vault changed. Preview the import again."
         }
+        "AI 一键录入" => "Local AI entry",
+        "粘贴登录记录" => "Paste one login record",
+        "识别并填入草稿" => "Fill draft",
+        "移除模型" => "Remove model",
+        "获取模型并启用" => "Get model and enable",
+        "选择本地模型包" => "Choose model file",
+        "模型包 HTTPS 地址（留空使用默认来源）" => {
+            "Model HTTPS URL (blank for default source)"
+        }
+        "可选：Upass 中英文字段模型 v1（38 KiB）。仅获取模型时需要来源，识别完全离线。" => {
+            "Optional: Upass English/Chinese field model v1 (38 KiB). Recognition runs entirely offline."
+        }
+        "粘贴一条记录，使用「字段名：值」。密码原样填入，核对后再保存。" => {
+            "Paste one record using label: value. Check the extracted fields before saving."
+        }
+        "无法启动本地工作线程。" => "Could not start the local worker.",
+        "无法安装字段模型。" => "Could not install the field model.",
+        "模型校验失败，请重新安装。" => {
+            "Model verification failed. Please reinstall it."
+        }
+        "请输入模型文件的 HTTPS 地址。" => "Enter an HTTPS URL for the model file.",
+        "模型下载失败；可重试或选择本地模型包。" => {
+            "Download failed. Retry or choose a local model file."
+        }
+        "无法移除模型。" => "Could not remove the model.",
+        "请先粘贴一条记录。" => "Paste one record first.",
+        "正在本机识别…" => "Recognizing locally…",
+        "正在获取并校验模型…" => "Getting and verifying model…",
+        "未找到配套模型。请填写下载地址或选择模型包。" => {
+            "Companion model not found. Enter its download URL or select the model file."
+        }
+        "请在空白的新条目中使用 AI 录入。" => {
+            "Use local AI entry in a blank new item."
+        }
+        "未识别到字段。请使用「字段名：值」格式。" => {
+            "No fields found. Use label: value."
+        }
+        "输入过长或字段过多，请分条粘贴。" => {
+            "Input too long or too many fields. Paste one item at a time."
+        }
+        "MLX 无法运行，请检查应用安装。" => {
+            "MLX could not run. Check the app installation."
+        }
+        "已填入草稿，请核对后保存。" => "Draft filled. Review it before saving.",
         _ => s,
     }
 }

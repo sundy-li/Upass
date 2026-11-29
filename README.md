@@ -1,5 +1,7 @@
 # Upass · 私人保管库
 
+[产品官网与界面截图](https://upass-vault.pages.dev/) · [下载 macOS 验证版](https://github.com/sundy-li/Upass/releases/tag/v0.4.0) · [安全设计](docs/SECURITY.md) · [网站发布手册](docs/PAGES.md)
+
 **简体中文** · [English](README.en.md)
 
 用 [longbridge/nsh](https://github.com/longbridge/nsh/tree/v0.5.1) 和 Rust 做的本地密码管理器，支持 macOS、Windows、Android 和 iOS 原生构建。无需账户或服务端。当前是 **0.4.0 验证版**，不是 Enpass 官方客户端，也未做独立安全审计。请从演示库开始，不要把重要密码的唯一副本迁入此版本。
@@ -110,7 +112,11 @@ open dist/Upass-0.1.9/Upass.app
 
 ## 从源码运行和验证
 
-需要 macOS、Xcode 命令行工具、Rust（版本见 `rust-toolchain.toml`）；使用打包和原生 UI 测试时另需 `nsh 0.5.1`。首次构建需要获取依赖，日常使用不需要网络。
+Apple Silicon 上的「新建条目 → AI 一键录入」仅分析带字段名的中英文登录记录，不使用通用聊天模型。专用分类器用合成标签的字符 n-gram 训练，MLX 在 Metal 上批量比较字段名，低置信度或重复字段作为自定义保密字段保留。识别不会写库，核对后仍需点击保存。
+
+模型与 App ZIP 独立发布：`dist/field-label-v1.upmodel`。发布者可把此静态文件放在 HTTPS 服务器上，构建时设置 `UPASS_FIELD_MODEL_URL` 作为默认下载地址；没有配置时，本机固定交付目录提供离线配套文件。用户显式获取后才装入 `~/Library/Application Support/Upass/models/`，可在录入面板移除。模型可通过 `python3 scripts/build-field-model.py /tmp/field-label-v1.upmodel` 重建。
+
+需要 macOS、Xcode（Apple Silicon 构建需可用的 Metal 工具链和 CMake）、Rust（版本见 `rust-toolchain.toml`）；使用打包和原生 UI 测试时另需 `nsh 0.5.1`。首次构建需要获取依赖，日常使用不需要网络。
 
 ```sh
 cargo fmt --all -- --check
