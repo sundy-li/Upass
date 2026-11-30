@@ -40,6 +40,16 @@ fn blob(pubkey: &[u8; 32]) -> Vec<u8> {
 pub fn public(pubkey: &[u8; 32]) -> String {
     format!("ssh-ed25519 {}", BASE64.encode(&blob(pubkey)))
 }
+pub fn public_fingerprint(pubkey: &[u8; 32]) -> String {
+    fingerprint(&blob(pubkey))
+}
+#[test]
+fn public_fingerprint_matches_openssh() {
+    assert_eq!(
+        public_fingerprint(&std::array::from_fn(|i| i as u8)),
+        "SHA256:ZkAslGjFiUHdGf/WUL8rQvkib4PTvQatUV0OUQSncCA"
+    );
+}
 fn fingerprint(key: &[u8]) -> String {
     format!("SHA256:{}", BASE64_NOPAD.encode(&Sha256::digest(key)))
 }
@@ -271,7 +281,7 @@ impl Prompt {
                 self.scope.origin.pid,
                 self.scope.user,
                 self.scope.host,
-                fingerprint(&blob(&self.scope.pubkey))
+                public_fingerprint(&self.scope.pubkey)
             );
         }
         format!(
@@ -280,7 +290,7 @@ impl Prompt {
             self.scope.origin.pid,
             self.scope.user,
             self.scope.host,
-            fingerprint(&blob(&self.scope.pubkey))
+            public_fingerprint(&self.scope.pubkey)
         )
     }
 }

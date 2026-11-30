@@ -49,7 +49,9 @@ test('SSH helpers appear only on an active server', async()=>{
   await app.press('服务器');await app.press('label:新建条目');
   await app.type('条目名称','SSH fixture');await app.type('账号或姓名','qa');await app.type('主机地址','dev.example:2222');await app.press('保存条目');
   await app.waitFor('ssh -p 2222 -l qa -- dev.example');await app.waitFor('复制 SSH 命令');
-  expect(app.texts()).not.toContain('导入 Ed25519 公钥'); // Keys are independent entries now.
+  for (const keyAction of ['复制 Agent 登录公钥','另存公钥（.pub）','导出加密私钥','复制 SSH 公钥']) {
+    expect(app.texts()).not.toContain(keyAction);
+  }
   await app.rightClick('id:entry-list >> text:SSH fixture');await app.chooseMenuItem('归档');await app.press('已归档');await app.waitFor('已归档 · 请先恢复再使用');
   expect(app.texts()).not.toContain('复制 SSH 命令');expect(app.texts()).not.toContain('导入 Ed25519 公钥');
 });

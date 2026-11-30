@@ -1217,7 +1217,7 @@ fn detail(st: Store, e: Entry) -> impl IntoElement {
             content = content.child(crate::ssh::agent_tools(st, &e));
         }
         if kind == Kind::Server {
-            content = content.child(crate::ssh::tools(st, &e));
+            content = content.child(crate::ssh::connection_details(st, &e.extra, &e.account));
         }
         content = content.child(crate::transfer::entry_tools(st, &e));
     }

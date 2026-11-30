@@ -1,21 +1,16 @@
 //! Server connection details and independent SSH signing keys.
-use crate::{
-    model::{Attachment, Entry, Result},
-    state::Store,
-    ui::*,
-};
-use data_encoding::{BASE64, BASE64_NOPAD};
+#[cfg(target_os = "macos")]
+use crate::model::Entry;
+use crate::{model::Result, state::Store, ui::*};
 use nsh_core::prelude::*;
-use sha2::{Digest, Sha256};
 use std::net::Ipv6Addr;
 #[cfg(target_os = "macos")]
 use std::{io::Read, path::Path};
+#[cfg(target_os = "macos")]
 use zeroize::Zeroizing;
 #[cfg(target_os = "macos")]
 pub(crate) mod private_key;
 const BAD_HOST: &str = "请填写有效的 SSH 主机地址（主机名、IP 或 主机:端口）和用户名。";
-const BAD_KEY: &str = "仅支持单行 OpenSSH Ed25519 公钥，不接受私钥、证书或 authorized_keys 选项。";
-const LIMIT: usize = 4096;
 pub(super) fn command(host: &str, user: &str) -> Result<String> {
     let host = host.trim();
     let user = user.trim();
@@ -71,82 +66,28 @@ pub(super) fn command(host: &str, user: &str) -> Result<String> {
     }
     Ok(format!("{cmd} -- {name}"))
 }
-struct PublicKey {
-    line: String,
-    fingerprint: String,
-}
-fn public_key(bytes: &[u8]) -> Result<PublicKey> {
-    if bytes.len() > LIMIT {
-        return Err(BAD_KEY);
-    }
-    let text = std::str::from_utf8(bytes).map_err(|_| BAD_KEY)?;
-    let text = text
-        .strip_suffix("\r\n")
-        .or_else(|| text.strip_suffix('\n'))
-        .unwrap_or(text);
-    if text.chars().any(|c| c.is_control() && c != '\t') {
-        return Err(BAD_KEY);
-    }
-    let mut fields = text.split_ascii_whitespace();
-    if fields.next() != Some("ssh-ed25519") {
-        return Err(BAD_KEY);
-    }
-    let b64 = fields.next().ok_or(BAD_KEY)?;
-    let blob = BASE64.decode(b64.as_bytes()).map_err(|_| BAD_KEY)?;
-    // RFC 8709: exactly two SSH strings, the 11-byte type and the 32-byte public key.
-    if blob.len() != 51 || !blob.starts_with(b"\0\0\0\x0bssh-ed25519\0\0\0\x20") {
-        return Err(BAD_KEY);
-    }
-    Ok(PublicKey {
-        line: format!("ssh-ed25519 {b64}"),
-        fingerprint: format!("SHA256:{}", BASE64_NOPAD.encode(&Sha256::digest(&blob))),
-    })
-}
+#[cfg(any(test, target_os = "macos"))]
 fn public_line(line: &str, email: &str) -> String {
     match crate::preferences::ssh_email(email) {
         Some(s) if !s.is_empty() => format!("{line} {s}"),
         _ => line.to_owned(),
     }
 }
+#[cfg(target_os = "macos")]
 fn configured_line(st: Store, line: &str) -> String {
     st.prefs
         .with_untracked(|p| public_line(line, &p.ssh_public_email))
 }
-fn key_attachment(a: &Attachment) -> Option<PublicKey> {
-    if !a.name.ends_with(".pub") || a.encoded.len() > LIMIT * 2 {
-        return None;
+pub fn connection_details(st: Store, host: &str, user: &str) -> View {
+    let area = card().child(title("连接信息", 17.));
+    match command(host, user) {
+        Ok(cmd) => area.child(label(cmd.clone(), 13., INK)).child(action(
+            "复制 SSH 命令",
+            false,
+            move || st.copy(&cmd),
+        )),
+        Err(_) => area.child(label(BAD_HOST, 13., MUTED)),
     }
-    let bytes = Zeroizing::new(BASE64.decode(a.encoded.as_bytes()).ok()?);
-    public_key(&bytes).ok()
-}
-pub fn tools(st: Store, e: &Entry) -> View {
-    let mut area = card().child(title("连接信息", 17.));
-    match command(&e.extra, &e.account) {
-        Ok(cmd) => {
-            area = area.child(label(cmd.clone(), 13., INK)).child(action(
-                "复制 SSH 命令",
-                false,
-                move || st.copy(&cmd),
-            ));
-        }
-        Err(_) => area = area.child(label(BAD_HOST, 13., MUTED)),
-    };
-    #[cfg(target_os = "macos")]
-    if e.agent_key.is_some() && st.read(|s| !s.is_demo()) {
-        // Keep access to keys embedded by older versions. New server records have no key workflow.
-        area = area.child(agent_tools(st, e));
-    }
-    for a in &e.attachments {
-        if let Some(k) = key_attachment(a) {
-            area = area
-                .child(label(a.name.clone(), 13., INK))
-                .child(label(k.fingerprint, 13., MUTED))
-                .child(action("复制 SSH 公钥", false, move || {
-                    st.copy(&configured_line(st, &k.line))
-                }));
-        }
-    }
-    area
 }
 #[cfg(target_os = "macos")]
 pub fn agent_tools(st: Store, e: &Entry) -> View {
@@ -163,9 +104,7 @@ pub fn agent_tools(st: Store, e: &Entry) -> View {
         let exporting = signal(false);
         return area
             .child(label(
-                public_key(line.as_bytes())
-                    .expect("generated Ed25519 public key")
-                    .fingerprint,
+                crate::key_agent::public_fingerprint(&k.public),
                 13.,
                 MUTED,
             ))
@@ -431,10 +370,6 @@ mod tests {
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         let tagged = public_line(line, " test+key@example.com ");
         assert_eq!(tagged, format!("{line} test+key@example.com"));
-        assert_eq!(
-            public_key(tagged.as_bytes()).unwrap().fingerprint,
-            public_key(line.as_bytes()).unwrap().fingerprint
-        );
         for invalid in ["", "a@a.com\nssh-key", "x y@example.com", "a@@foo", "no-at"] {
             assert_eq!(public_line(line, invalid), line);
         }
@@ -459,30 +394,5 @@ mod tests {
             assert!(command(bad, "unit").is_err());
         }
         assert!(command("localhost", "a b").is_err());
-    }
-    #[test]
-    fn existing_public_attachment_matches_openssh_fingerprint() {
-        let mut blob = b"\0\0\0\x0bssh-ed25519\0\0\0\x20".to_vec();
-        blob.extend(0..32);
-        let line = format!("ssh-ed25519 {} test fixture\n", BASE64.encode(&blob));
-        let key = key_attachment(&Attachment {
-            name: "qa.pub".into(),
-            encoded: BASE64.encode(line.as_bytes()),
-        })
-        .unwrap();
-        // Known answer from `ssh-keygen -E sha256 -lf` for this fixed public key.
-        assert_eq!(
-            key.fingerprint,
-            "SHA256:ZkAslGjFiUHdGf/WUL8rQvkib4PTvQatUV0OUQSncCA"
-        );
-        assert!(!key.line.contains("fixture"));
-        for input in [
-            "-----BEGIN OPENSSH PRIVATE KEY-----",
-            "ssh-ed25519 YQ==",
-            &format!("{line}{line}"),
-            &format!("command=foo {line}"),
-        ] {
-            assert!(public_key(input.as_bytes()).is_err());
-        }
     }
 }
