@@ -81,6 +81,7 @@ pub enum SshSigning {
     Manual,
 }
 /// Optional, single-token OpenSSH public-key comment. Never emit control characters.
+#[cfg(any(test, target_os = "macos"))]
 pub fn ssh_email(input: &str) -> Option<&str> {
     if input.chars().any(char::is_control) {
         return None;
