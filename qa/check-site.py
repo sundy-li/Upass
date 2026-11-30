@@ -1,4 +1,5 @@
 """Check the deploy surface, local links, anchors and screenshot metadata offline."""
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -25,6 +26,12 @@ class Page(HTMLParser):
             self.headings += 1
         if tag == 'img':
             assert all(k in a for k in ('alt', 'width', 'height', 'src'))
+        for ref in (a.get('src', ''), a.get('href', ''),
+                    a.get('content', '') if a.get('property') == 'og:image' else ''):
+            path = urlsplit(ref).path.lstrip('/')
+            if path.endswith('.webp'):
+                assert path.startswith('media/en/') == (self.lang == 'en'), f'Wrong screenshot locale: {ref}'
+                assert (ROOT / path).is_file(), ref
         for key in ('href', 'src'):
             if key not in a:
                 continue
@@ -40,7 +47,10 @@ class Page(HTMLParser):
 
 for filename, lang in [('index.html', 'en'), ('zh.html', 'zh-Hans')]:
     page = Page()
-    page.feed((ROOT / filename).read_text(encoding='utf-8'))
+    html = (ROOT / filename).read_text(encoding='utf-8')
+    if lang == 'en':
+        assert not re.search(r'[\u3400-\u9fff]', html), 'Chinese text on the English homepage'
+    page.feed(html)
     assert page.lang == lang and page.headings == 1 and set(page.anchors) <= page.ids, filename
 for f in ROOT.rglob('*'):
     if f.is_file():
