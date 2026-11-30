@@ -205,7 +205,14 @@ impl Store {
         }
     }
     pub fn mutate(self, f: impl FnOnce(&mut Records) -> Result<()>) -> bool {
-        self.change(|s| s.transact(f))
+        #[cfg(target_os = "macos")]
+        let previous = self.rev.get_untracked();
+        let ok = self.change(|s| s.transact(f));
+        #[cfg(target_os = "macos")]
+        if ok && let Some(agent) = self.agent.get_untracked() {
+            self.read(|s| agent.after_entry_edit(&s.data, previous, self.rev.get_untracked()));
+        }
+        ok
     }
     pub fn pick(self, filter: Filter) {
         self.page.set(Page::Browse);

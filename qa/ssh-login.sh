@@ -17,4 +17,7 @@ auth(){ /usr/bin/ssh -F /dev/null -o BatchMode=yes -o PreferredAuthentications=p
 if auth; then echo 'denied request unexpectedly signed'; exit 1; fi
 [[ $(<"$t/prompts") == 1 ]]; for expected in 2 3 3; do auth >"$t/out"; grep -qx SSH_FIXTURE_OK "$t/out"; [[ $(<"$t/prompts") == "$expected" ]]; done
 touch "$t/lock-now"; for ((i=0;i<100;i++));do [[ ! -S "$t/.upass-ssh/sign.sock" ]] && break; sleep .05; done; [[ ! -S "$t/.upass-ssh/sign.sock" ]]; if auth; then exit 1; fi
-touch "$t/unlock-now"; wait_file "$t/.upass-ssh/sign.sock"; for expected in 4 4; do auth >"$t/out"; grep -qx SSH_FIXTURE_OK "$t/out"; [[ $(<"$t/prompts") == "$expected" ]]; done; echo 'PASS: native OpenSSH agent denial, once, timed reuse, lock invalidation and until-lock reuse after unlock.'
+touch "$t/unlock-now"; wait_file "$t/.upass-ssh/sign.sock"; auth >"$t/out"; grep -qx SSH_FIXTURE_OK "$t/out"; [[ $(<"$t/prompts") == 4 ]]
+touch "$t/edit-note"; for ((i=0;i<100;i++)); do [[ ! -f "$t/edit-note" ]] && break; sleep .05; done; [[ ! -f "$t/edit-note" ]]
+auth >"$t/out"; grep -qx SSH_FIXTURE_OK "$t/out"; [[ $(<"$t/prompts") == 4 ]]
+echo 'PASS: native OpenSSH agent denial, once, timed reuse, lock invalidation and until-lock reuse across unrelated edits.'

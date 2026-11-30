@@ -73,7 +73,17 @@ impl Bridge {
                 let write = matches!(call.operation, Op::Save { .. });
                 let answer = dispatch(&mut session.borrow_mut(), call)?;
                 if write {
+                    #[cfg(target_os = "macos")]
+                    let previous = st.rev.get_untracked();
                     st.rev.update(|r| *r += 1);
+                    #[cfg(target_os = "macos")]
+                    if let Some(agent) = st.agent.get_untracked() {
+                        agent.after_entry_edit(
+                            &session.borrow().data,
+                            previous,
+                            st.rev.get_untracked(),
+                        );
+                    }
                 }
                 Ok(answer)
             })

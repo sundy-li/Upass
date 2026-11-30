@@ -147,7 +147,20 @@ struct Scope {
     host: String,
     user: String,
     id: u64,
-    rev: u64,
+    key_nonce: [u8; 12],
+    server_entry: bool,
+}
+impl Scope {
+    fn still_eligible(&self, records: &crate::model::Records) -> bool {
+        records.get(self.id).is_some_and(|e| {
+            eligible(e)
+                && (e.kind == Kind::Server) == self.server_entry
+                && (!self.server_entry || e.account == self.user)
+                && e.agent_key
+                    .as_ref()
+                    .is_some_and(|k| k.public == self.pubkey && k.nonce == self.key_nonce)
+        })
+    }
 }
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Origin {
@@ -206,6 +219,7 @@ fn origin(client: i32) -> Option<Origin> {
 }
 pub struct Prompt {
     scope: Scope,
+    rev: u64,
     data: Vec<u8>,
     pub title: String,
     socket: RefCell<UnixStream>,
@@ -240,7 +254,11 @@ pub struct Agent {
     path: PathBuf,
     _lock: fs::File,
     clients: RefCell<Vec<Client>>,
-    allowed: RefCell<HashMap<Scope, Option<Instant>>>,
+    allowed: RefCell<HashMap<Scope, Grant>>,
+}
+struct Grant {
+    rev: u64,
+    until: Option<Instant>,
 }
 impl Drop for Agent {
     fn drop(&mut self) {
@@ -261,16 +279,27 @@ impl Agent {
             allowed: RefCell::default(),
         })
     }
+    // Carry only existing, still-valid grants across ordinary entry edits. Other
+    // operations (e.g. password rotation or restoring a snapshot) fail closed.
+    pub fn after_entry_edit(&self, records: &crate::model::Records, previous: u64, next: u64) {
+        self.allowed.borrow_mut().retain(|s, grant| {
+            if grant.rev != previous || !s.still_eligible(records) {
+                return false;
+            }
+            grant.rev = next;
+            true
+        });
+    }
     pub fn poll(&self, st: Store) {
         if let Some(p) = st.agent_prompt.get_untracked()
             && (p.until <= Instant::now()
-                || p.scope.rev != st.rev.get_untracked()
+                || p.rev != st.rev.get_untracked()
                 || process_path(p.pid).ok().as_deref() != Some(Path::new("/usr/bin/ssh")))
         {
             deny(st, &p);
         }
-        self.allowed.borrow_mut().retain(|s, until| {
-            s.rev == st.rev.get_untracked() && live_until(*until, Instant::now())
+        self.allowed.borrow_mut().retain(|_, grant| {
+            grant.rev == st.rev.get_untracked() && live_until(grant.until, Instant::now())
         });
         let mut clients = self.clients.borrow_mut();
         if let Ok((s, _)) = self.listener.accept()
@@ -340,8 +369,12 @@ impl Agent {
             13 if c.ssh => {
                 if let Some(p) = self.parse_sign(st, c, r) {
                     let p = Rc::new(p);
-                    let cached = self.allowed.borrow().get(&p.scope).copied();
-                    if cached.is_some_and(|until| live_until(until, Instant::now())) {
+                    let cached = self
+                        .allowed
+                        .borrow()
+                        .get(&p.scope)
+                        .is_some_and(|g| g.rev == p.rev && live_until(g.until, Instant::now()));
+                    if cached {
                         self.finish(st, &p, None);
                     } else if st.agent_prompt.with_untracked(Option::is_none) {
                         st.agent_prompt.set(Some(p));
@@ -396,26 +429,35 @@ impl Agent {
         if !a.is_empty() {
             return None;
         }
-        let (id, title, pubkey) = st.read(|s| {
+        let (id, title, pubkey, key_nonce, server_entry) = st.read(|s| {
             let mut m = s.data.entries.iter().filter(|e| {
                 eligible(e)
                     && (e.kind == Kind::SshKey || e.account == user)
                     && blob(&e.agent_key.as_ref().unwrap().public) == key
             });
             let e = m.next()?;
-            m.next()
-                .is_none()
-                .then(|| (e.id, e.title.clone(), e.agent_key.as_ref().unwrap().public))
+            let k = e.agent_key.as_ref()?;
+            m.next().is_none().then(|| {
+                (
+                    e.id,
+                    e.title.clone(),
+                    k.public,
+                    k.nonce,
+                    e.kind == Kind::Server,
+                )
+            })
         })?;
         Some(Prompt {
             scope: Scope {
                 origin: origin(c.pid)?,
                 id,
-                rev: st.rev.get_untracked(),
+                key_nonce,
+                server_entry,
                 pubkey,
                 user: user.into(),
                 host: fingerprint(host),
             },
+            rev: st.rev.get_untracked(),
             title,
             data: data.to_vec(),
             socket: RefCell::new(c.s.try_clone().ok()?),
@@ -427,7 +469,7 @@ impl Agent {
     fn finish(&self, st: Store, p: &Prompt, remember: Option<Choice>) {
         let valid = p.until > Instant::now()
             && p.generation == crate::privacy::lock_generation()
-            && p.scope.rev == st.rev.get_untracked()
+            && p.rev == st.rev.get_untracked()
             && process_path(p.pid).ok().as_deref() == Some(Path::new("/usr/bin/ssh"))
             && origin(p.pid).as_ref() == Some(&p.scope.origin);
         if crate::privacy::expired() {
@@ -443,7 +485,13 @@ impl Agent {
             if reply(&mut p.socket.borrow_mut(), &out).is_ok()
                 && let Some(expiry) = remember.and_then(|choice| choice.expiry(Instant::now()))
             {
-                self.allowed.borrow_mut().insert(p.scope.clone(), expiry);
+                self.allowed.borrow_mut().insert(
+                    p.scope.clone(),
+                    Grant {
+                        rev: p.rev,
+                        until: expiry,
+                    },
+                );
             }
             return;
         }

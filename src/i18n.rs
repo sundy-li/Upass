@@ -107,8 +107,8 @@ pub fn tr(s: &str) -> &str {
         "读取密钥失败。" => "Could not read the key.",
         "Upass 主密码" => "Upass master password",
         "允许 SSH 使用这把密钥签名？" => "Allow SSH to sign with this key?",
-        "核对服务器主机指纹。输入库主密码；若本库已启用 Touch ID，可留空并使用系统验证。" => {
-            "Verify the server host fingerprint. Enter the vault password, or leave it blank to use Touch ID if enabled for this vault."
+        "保管库已解锁。本次验证仅授权 SSH 签名。请核对来源、账号和主机指纹，输入主密码；已启用 Touch ID 时可留空验证。" => {
+            "Your vault is unlocked. This approval is for SSH signing only. Check the source, account and host fingerprint. Enter the master password, or leave it blank to use Touch ID if enabled."
         }
         "记住到锁库" => "Until vault locks",
         "仅一次" => "Just once",

@@ -18,6 +18,8 @@ The app does not store your master password or fingerprint. The OS protects acce
 
 A server entry stores connection details and an optional password. Copy the connection command or credential when needed; there is no password autofill or key association. Create/import Ed25519 keys in separate SSH Key entries, enable the macOS agent and select it with `IdentityAgent ~/.upass-ssh/sign.sock`. Signing approvals support once, until lock or up to 168 hours (locking revokes early). Existing embedded server keys remain usable.
 
+Unlocking the vault does not authorize SSH to sign. On the first request, check the source, account and host key before approving with your master password or Touch ID. A remembered approval covers only that source process instance, login key, account and server host key. Editing an unrelated entry or saving a login from Chrome does not revoke it. Locking or quitting, disabling the agent, changing the master password or restoring the vault requires fresh approval. Archiving or deleting the approved key also revokes its grant.
+
 ## Encrypted files
 
 The default Mac vault is `~/Library/Application Support/Upass/personal.upass`; named vaults live under `vaults/` in that directory. Windows uses `%LOCALAPPDATA%\Upass`, and mobile hosts use the app's private data directory. Transfer encrypted `.upass` backups, not biometric enrollment files. The vault uses Argon2id and AES-256-GCM; it reads format v1 and writes v2. Encryption at rest cannot protect data already visible on a compromised or unlocked device.

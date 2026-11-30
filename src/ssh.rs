@@ -307,7 +307,7 @@ pub fn agent_prompt(st: Store, p: std::rc::Rc<crate::key_agent::Prompt>) -> View
         .child(label(p.title.clone(), 16., INK))
         .child(label(p.detail(), 14., MUTED))
         .child(label(
-            "核对服务器主机指纹。输入库主密码；若本库已启用 Touch ID，可留空并使用系统验证。",
+            "保管库已解锁。本次验证仅授权 SSH 签名。请核对来源、账号和主机指纹，输入主密码；已启用 Touch ID 时可留空验证。",
             14.,
             MUTED,
         ))

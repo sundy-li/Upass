@@ -56,6 +56,12 @@ fn SshProbe() -> impl IntoElement {
             st.begin(vault::Session::unlock(&dir, pass).unwrap());
             std::fs::remove_file(home.join("unlock-now")).unwrap();
         }
+        if home.join("edit-note").is_file() {
+            let mut note = model::Entry::blank(model::Kind::Note);
+            note.title = "Unrelated fixture note".into();
+            assert!(st.mutate(|r| r.put(note)));
+            std::fs::remove_file(home.join("edit-note")).unwrap();
+        }
         if let Some(a) = st.agent.get_untracked() {
             a.poll(st);
         }
