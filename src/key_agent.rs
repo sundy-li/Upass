@@ -196,6 +196,14 @@ fn origin(client: i32) -> Option<Origin> {
         }
         let info = unsafe { info.assume_init() };
         let Ok(path) = process_path(pid) else { break };
+        // Con's bundled `ghostty` is a symlink to con-cli. With ssh-terminfo
+        // it spawns system ssh and has a new PID for each invocation. Attribute
+        // it as if its caller had launched ssh directly. Do not trust a helper
+        // name alone, or skip the actual con GUI process / another app instance.
+        if path == Path::new("/Applications/con.app/Contents/MacOS/con-cli") {
+            pid = info.pbi_ppid as i32;
+            continue;
+        }
         let app = path.components().any(|c| {
             Path::new(c.as_os_str())
                 .extension()

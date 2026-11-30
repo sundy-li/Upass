@@ -73,7 +73,13 @@ fn SshProbe() -> impl IntoElement {
             let n = prompts.get() + 1;
             prompts.set(n);
             std::fs::write(home.join("prompts"), n.to_string()).unwrap();
-            if n == 1 {
+            if home.join("con-until-lock").is_file() {
+                eprintln!(
+                    "fixture-origin: {}",
+                    p.detail().lines().next().unwrap_or_default()
+                );
+                key_agent::approve(st, &p, pass, key_agent::Choice::Lock);
+            } else if n == 1 {
                 key_agent::deny(st, &p)
             } else {
                 use key_agent::Choice;
