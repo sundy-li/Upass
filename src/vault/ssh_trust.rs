@@ -63,13 +63,13 @@ impl Session {
     pub(crate) fn trusts_destination(&self, dest: &Destination<'_>) -> bool {
         self.trust_token(dest).is_ok_and(|tag| {
             self.trust_tokens()
-                .is_ok_and(|buf| buf.chunks_exact(32).any(|t| t == tag))
+                .is_ok_and(|buf| buf.as_chunks::<32>().0.contains(&tag))
         })
     }
     pub(crate) fn remember_destination(&self, dest: &Destination<'_>) -> Result<()> {
         let tag = self.trust_token(dest)?;
         let mut buf = self.trust_tokens()?;
-        if buf.chunks_exact(32).any(|t| t == tag) {
+        if buf.as_chunks::<32>().0.contains(&tag) {
             return Ok(());
         }
         if buf.len() >= LIMIT * 32 {

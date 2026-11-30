@@ -176,6 +176,13 @@ pub fn setup(st: Store) {
                     sep(),
                     tool(Tool::Backups, Some("mod+shift+b")),
                     tool(Tool::Receive, None),
+                    sep(),
+                    item(tr("管理本机保管库…"), None, enabled, move || {
+                        navigate(st, false, move || {
+                            st.lock();
+                            st.choosing_vault.set(true);
+                        })
+                    }),
                 ],
             ),
             Item::submenu(

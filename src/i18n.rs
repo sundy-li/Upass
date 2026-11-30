@@ -20,6 +20,18 @@ pub fn tr(s: &str) -> &str {
             "Apply merge locally" => "在本机应用合并",
             "Cancel merge" => "取消合并",
             "Sync now" => "立即同步",
+            "After a successful sync, this device remembers the URL and token for this vault." => {
+                "同步成功后，本机会为这个库加密保存地址和令牌。"
+            }
+            "Saved on this device" => "本机已记住的同步地址",
+            "Forget connection" => "忘记连接",
+            "Connection forgotten on this device." => "已从本机移除同步地址和令牌。",
+            "Could not remember this sync connection on this device." => {
+                "未能在本机保存同步连接，下次需重新输入。"
+            }
+            "Could not read the saved sync connection. Enter the URL and token again." => {
+                "无法读取已保存的连接，请重新输入地址和令牌。"
+            }
             "Syncing…" => "正在同步…",
             "Restore server vault" => "恢复服务器上的保管库",
             "Encrypted snapshot uploaded." => "加密快照已上传。",
@@ -602,6 +614,20 @@ pub fn tr(s: &str) -> &str {
         }
         "在访达中显示文件" => "Show in Finder",
         "更改主密码" => "Change master password",
+        "管理本机保管库…" => "Manage local vaults…",
+        "删除…" => "Delete…",
+        "删除本机保管库" => "Delete local vault",
+        "删除本机保管库…" => "Delete local vault…",
+        "确认永久删除本机库？" => "Permanently delete this local vault?",
+        "永久删除此设备上的库文件、库目录内的自动备份、同步配对和信任记录。不会删除服务器、其他设备或外部备份。此操作不可撤销。" => {
+            "Permanently remove the vault file, automatic backups in its local directory, sync pairing and trust records. Server copies, other devices and external backups are not affected. This cannot be undone."
+        }
+        "文件类型或路径异常，已停止删除。" => {
+            "Deletion stopped: unexpected file type or path."
+        }
+        "已删除本机保管库文件。服务器和其他设备未更改。" => {
+            "Local vault files deleted. The server and other devices were not changed."
+        }
         "加密备份" => "Encrypted backup",
         "保存加密备份" => "Save encrypted backup",
         "保存独立的加密快照。请使用新文件名，恢复时需要备份创建时的主密码。要并排验证备份，可在锁定页新建独立库，然后选「从备份恢复」。" => {
@@ -642,6 +668,72 @@ pub fn tr(s: &str) -> &str {
         "找不到条目。" => "Item not found.",
         "这个标签已经存在。" => "This tag already exists.",
         "请为条目填写名称。" => "Enter an item name.",
+        "请输入主密码。" => "Enter your master password.",
+        "请输入原保管库的主密码。" => "Enter the original vault's master password.",
+        "正在解锁…" => "Unlocking…",
+        "下载失败" => "Download failed",
+        "快照超过 16 MiB 下载上限。" => "The snapshot exceeds the 16 MiB download limit.",
+        "快照未完整接收，请检查网络后重试。" => {
+            "The snapshot download was interrupted. Check your network and retry."
+        }
+        "服务器没有返回有效的快照版本，请检查是否使用了同步服务的完整地址。" => {
+            "No valid snapshot revision was returned. Check the full sync URL."
+        }
+        "服务器拒绝访问，请检查同步令牌和访问权限。" => {
+            "Access denied. Check the sync token and permissions."
+        }
+        "请求过于频繁，请稍后重试。" => "Too many requests. Try again later.",
+        "同步服务暂不可用，请稍后重试或检查服务器。" => {
+            "Sync service unavailable. Try again later or check the server."
+        }
+        "服务器要求重定向。为保护令牌，请直接填写最终的 HTTPS 同步地址。" => {
+            "The server requested a redirect. Enter the final HTTPS sync URL to protect your token."
+        }
+        "无法解析服务器域名，请检查网址和设备的 DNS 或私网连接。" => {
+            "Cannot resolve the server name. Check the URL, DNS and private network connection."
+        }
+        "重试下载" => "Retry download",
+        "快照下载成功" => "Snapshot downloaded",
+        "请输入完整的 HTTPS 保管库地址，包含 /v1/vaults/ 和 32 位库 ID。" => {
+            "Enter the full vault HTTPS URL, including /v1/vaults/ and its 32-character ID."
+        }
+        "令牌格式不正确，请从配对信息复制完整的 64 位小写十六进制令牌。" => {
+            "Copy the full 64-character lowercase hexadecimal token from your pairing details."
+        }
+        "无法建立安全连接。请检查服务器证书和设备时间。" => {
+            "Secure connection failed. Check the server certificate and device clock."
+        }
+        "服务器响应超时，请检查网络后重试。" => {
+            "The server timed out. Check the network and retry."
+        }
+        "无法连接同步服务器。请检查地址、网络和私网连接。" => {
+            "Could not reach the sync server. Check the address, network and private network connection."
+        }
+        "服务器未找到此保管库或令牌不匹配，请核对两者是否来自同一组配对信息。" => {
+            "Vault not found or token rejected. Check that both come from the same pairing details."
+        }
+        "离开应用或锁定后，本次操作已中断。请重试。" => {
+            "Interrupted after leaving or locking the app. Please retry."
+        }
+        "正在连接服务器…" => "Connecting to server…",
+        "已下载" => "Downloaded",
+        "正在下载…" => "Downloading…",
+        "下载加密快照" => "Download encrypted snapshot",
+        "原库主密码" => "Original vault master password",
+        "隐藏主密码" => "Hide master password",
+        "显示主密码" => "Show master password",
+        "此名称已有保管库，请换一个本地名称。" => {
+            "A local vault already has this name. Choose another name."
+        }
+        "1 / 2  连接服务器并下载加密快照。此步骤不会打开保管库。" => {
+            "1 / 2  Connect and download the encrypted snapshot. This does not unlock it."
+        }
+        "2 / 2  快照已下载。使用原库主密码在本机解密，不会覆盖已有库。" => {
+            "2 / 2  Snapshot downloaded. Unlock locally with the original password. Existing vaults will not be overwritten."
+        }
+        "已解密，但保管库内容格式不受支持或不完整。" => {
+            "Decrypted, but the vault contents are incomplete or unsupported."
+        }
         "无法解锁：主密码不正确，或文件已损坏。" => {
             "Could not unlock: incorrect master password or damaged file."
         }

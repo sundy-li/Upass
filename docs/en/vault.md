@@ -8,6 +8,8 @@
 2. Create a real vault with a master password of at least 12 characters. Add a test entry, lock the vault, then unlock it again to check persistence. There is no master-password reset service.
 3. Use separate vaults for separate purposes. Their files, salts and passwords are independent. **Vault names are not encrypted.** To test a backup, restore it into a *new* vault using the password from the time of backup; do not delete the original vault.
 
+**Delete a local vault:** lock Upass and open the vault chooser (macOS also offers **File → Manage local vaults…**). Select **Delete…** beside the vault, enter its master password and confirm permanent deletion. This removes its local vault file, default automatic backups, pairing and trust data, not other vaults, external backups, the server slot or other devices. This is file deletion, not secure disk erasure. The built-in private vault name remains available for creating a new vault.
+
 ## Entries, search and attachments
 
 | Feature | Behavior and limits |

@@ -61,6 +61,7 @@ impl AutoLock {
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    pub last_vault: String,
     pub auto_lock: AutoLock,
     pub mode: Mode,
     pub light: Light,

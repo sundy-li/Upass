@@ -10,12 +10,19 @@ use nsh_core::{
 use std::path::PathBuf;
 use zeroize::Zeroizing;
 
-fn choose(st: Store, choosing: Signal<bool>, restore: Signal<Option<PathBuf>>) -> View {
+mod removal;
+fn choose(
+    st: Store,
+    choosing: Signal<bool>,
+    restore: Signal<Option<PathBuf>>,
+    deleting: Signal<Option<String>>,
+) -> View {
     let root = st.root.get_untracked();
     let name = signal(String::new());
     let err = signal(String::new());
     let select = move |n: String| {
         restore.set(None);
+        st.say("");
         st.vault_name.set(n);
         choosing.set(false);
     };
@@ -33,10 +40,28 @@ fn choose(st: Store, choosing: Signal<bool>, restore: Signal<Option<PathBuf>>) -
     if let Ok(r) = &root {
         for n in crate::library::names(r) {
             let t = crate::library::display_name(&n).to_owned();
-            v = v.child(action(t, false, move || select(n.clone())));
+            let target = n.clone();
+            let exists = crate::library::path(r, &n).is_ok_and(|p| vault::exists(&p));
+            let mut line = row().child(action(t, false, move || select(n.clone())).flex_1());
+            if exists {
+                let hint = format!(
+                    "{} · {}",
+                    tr("删除本机保管库"),
+                    crate::library::display_name(&target)
+                );
+                line = line.child(
+                    action("删除…", false, move || {
+                        st.say("");
+                        deleting.set(Some(target.clone()));
+                    })
+                    .accessibility_label(hint),
+                );
+            }
+            v = v.child(line);
         }
     }
-    v.child(named("新保管库名称", field("例如：工作资料", name, false)))
+    v.child(label(move || tr(&st.message.get()).to_owned(), 13., GREEN))
+        .child(named("新保管库名称", field("例如：工作资料", name, false)))
         .child(label(move || tr(&err.get()).to_owned(), 12., ALERT))
         .child(
             row()
@@ -89,7 +114,9 @@ fn auto_touch_id_waits_for_foreground_and_does_not_repeat_or_interrupt_password(
     assert_eq!(auto_unlock(true, true, true), Skip);
 }
 pub fn gate(st: Store) -> impl IntoElement {
-    let choosing = signal(false);
+    let choosing = st.choosing_vault;
+    let deleting = signal(None::<String>);
+    let server = signal(false);
     let restore = signal(None::<PathBuf>);
     let cover = view()
         .w(px(332.))
@@ -118,8 +145,14 @@ pub fn gate(st: Store) -> impl IntoElement {
                 })),
         );
     let form = dynamic(move || {
+        if server.get() {
+            return crate::hosted_sync::restore(st, server);
+        }
         if choosing.get() {
-            return choose(st, choosing, restore);
+            if let Some(n) = deleting.get() {
+                return removal::form(st, deleting, n);
+            }
+            return choose(st, choosing, restore, deleting);
         }
         let vault_name = st.vault_name.get();
         let dir = st
@@ -151,8 +184,50 @@ pub fn gate(st: Store) -> impl IntoElement {
             .is_some_and(|p| vault::prefers_biometric(p));
         #[cfg(not(target_os = "android"))]
         let auto_bio = false;
-        let server_dir = dir.clone().ok().filter(|_| new);
+        let unlocking = signal(false);
         let submit = move || {
+            if unlocking.get_untracked() {
+                return;
+            }
+            if exists && !is_restore {
+                let Ok(path) = dir.clone() else {
+                    err.set("无法读写保管库。".into());
+                    return;
+                };
+                let password = Zeroizing::new(pass.get_untracked());
+                if password.is_empty() {
+                    err.set("请输入主密码。".into());
+                    return;
+                }
+                let epoch = st.epoch.get_untracked();
+                #[cfg(target_os = "macos")]
+                let generation = crate::privacy::lock_generation();
+                unlocking.set(true);
+                err.set(String::new());
+                spawn(async move {
+                    let result = blocking(move || Session::unlock(&path, &password)).await;
+                    if !unlocking.try_set(false)
+                        || epoch != st.epoch.get_untracked()
+                        || st.session.with_untracked(Option::is_some)
+                        || lifecycle() == nsh_core::platform::Lifecycle::Background
+                    {
+                        return;
+                    }
+                    #[cfg(target_os = "macos")]
+                    if generation != crate::privacy::lock_generation() {
+                        return;
+                    }
+                    match result {
+                        Ok(Ok(s)) => {
+                            pass.set(String::new());
+                            st.begin(s);
+                        }
+                        Ok(Err(e)) => err.set(e.into()),
+                        Err(_) => err.set("无法读写保管库。".into()),
+                    }
+                });
+                return;
+            }
             let action = || {
                 let d = dir.as_ref().map_err(|e| *e)?;
                 let password = Zeroizing::new(pass.get_untracked());
@@ -213,17 +288,16 @@ pub fn gate(st: Store) -> impl IntoElement {
             ))
             .child(named(
                 "主密码",
-                field(
+                master_field(
                     if new {
                         "至少 12 个字符"
                     } else {
                         "输入主密码"
                     },
                     pass,
-                    true,
-                )
-                .auto_focus(!auto_bio)
-                .on_submit(move |_: &str| enter()),
+                    !auto_bio,
+                    move || enter(),
+                ),
             ));
         #[cfg(debug_assertions)]
         if std::env::var_os("UPASS_QA_ROOT").is_some() {
@@ -232,7 +306,7 @@ pub fn gate(st: Store) -> impl IntoElement {
         if new {
             f = f.child(named(
                 "确认主密码",
-                field("再次输入主密码", confirm, true).on_submit(move |_: &str| enter2()),
+                master_field("再次输入主密码", confirm, false, move || enter2()),
             ));
         }
         f = f
@@ -241,12 +315,16 @@ pub fn gate(st: Store) -> impl IntoElement {
                 move || label(move || tr(&err.get()).to_owned(), 13., ALERT),
             ))
             .child(action(
-                if new {
-                    "创建保管库"
-                } else if is_restore {
-                    "验证并恢复"
-                } else {
-                    "解锁保管库"
+                move || {
+                    tr(if unlocking.get() {
+                        "正在解锁…"
+                    } else if new {
+                        "创建保管库"
+                    } else if is_restore {
+                        "验证并恢复"
+                    } else {
+                        "解锁保管库"
+                    })
                 },
                 true,
                 move || submit(),
@@ -289,17 +367,9 @@ pub fn gate(st: Store) -> impl IntoElement {
                         view().into_element()
                     }),
             );
-        if let Some(d) = server_dir {
-            let show = signal(false);
-            f = f
-                .child(action("从同步服务器恢复…", false, move || {
-                    show.update(|v| *v = !*v)
-                }))
-                .child(when(
-                    move || show.get(),
-                    move || crate::hosted_sync::restore(st, d.clone(), pass, err),
-                ));
-        }
+        f = f.child(action("从同步服务器恢复…", false, move || {
+            server.set(true)
+        }));
         if let Some(path) = bio_dir {
             #[cfg(target_os = "android")]
             let pref_path = path.clone();
@@ -484,6 +554,8 @@ pub fn gate(st: Store) -> impl IntoElement {
                     .number_of_lines(1),
                 )
                 .child(action("切换或新建库", false, move || {
+                    st.say("");
+                    deleting.set(None);
                     choosing.set(true)
                 })),
         )
@@ -496,13 +568,16 @@ pub fn gate(st: Store) -> impl IntoElement {
         layout.child(cover)
     };
     layout.child(
-        scroll().flex_1().child(
-            view()
-                .min_h(px(548.))
-                .justify_center()
-                .items_center()
-                .p_8()
-                .child(form),
-        ),
+        scroll()
+            .keyboard_taps(KeyboardTaps::Handled)
+            .flex_1()
+            .child(
+                view()
+                    .min_h(px(548.))
+                    .justify_center()
+                    .items_center()
+                    .p_8()
+                    .child(form),
+            ),
     )
 }

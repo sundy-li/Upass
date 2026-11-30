@@ -55,7 +55,7 @@ pub fn card() -> View {
         .p_4()
         .gap_2()
 }
-pub fn action(t: impl UiText, primary: bool, run: impl Fn() + 'static) -> impl IntoElement {
+pub fn action(t: impl UiText, primary: bool, run: impl Fn() + 'static) -> nsh_base::ButtonElement {
     button()
         .on_press(run)
         .px_3()
@@ -98,6 +98,45 @@ pub fn bound_field(
         .border_color(LINE)
         .rounded(px(8.))
         .focus(|st| st.border_color(GREEN))
+}
+/// A single native input keeps its text when toggling visibility. Never persist reveal state.
+pub fn master_field(
+    hint: &'static str,
+    value: Signal<String>,
+    focus: bool,
+    submit: impl Fn() + 'static,
+) -> View {
+    let visible = signal(false);
+    effect(move || {
+        if lifecycle() == nsh_core::platform::Lifecycle::Background {
+            visible.set(false);
+        }
+    });
+    row()
+        .child(
+            field(hint, value, true)
+                .masked(move || !visible.get())
+                .auto_focus(focus)
+                .flex_1()
+                .on_submit(move |text: &str| {
+                    value.set(text.to_owned());
+                    submit();
+                }),
+        )
+        .child(dynamic(move || {
+            let open = visible.get();
+            icon_action(
+                if open {
+                    "隐藏主密码"
+                } else {
+                    "显示主密码"
+                },
+                if open { "eye-off" } else { "eye" },
+                false,
+                false,
+                move || visible.set(!open),
+            )
+        }))
 }
 pub fn named(t: &'static str, child: impl IntoElement) -> View {
     view()

@@ -2,7 +2,31 @@
 
 Upass works offline without this service. Deploy it only if you want to share a vault across your devices. The `server/` code is MIT licensed. See the [proposed managed offer](../docs/HOSTED-OFFER.md) for the distinction between self-hosting and a future subscription. No hosted subscription, analytics or cloud AI is required. The 0.4.1 binaries do not implement this protocol.
 
-## Run a private server
+## Run directly with host Supervisor (no Docker)
+
+Use a private directory owned by an unprivileged service account. Example below assumes `/srv/upass-sync` on Linux; on macOS a directory such as `$HOME/.local/share/upass-sync` works as well. As that account, from `server/`, run:
+
+```sh
+ROOT=/srv/upass-sync  # replace with your writable service directory
+umask 077
+mkdir -p "$ROOT/app" "$ROOT/data"
+cp sync.py LICENSE "$ROOT/app/"
+python3 -m venv "$ROOT/venv"
+"$ROOT/venv/bin/python" -m pip install gunicorn==27.0.1
+```
+
+Copy `upass-sync.ini.example` to the existing host Supervisor include directory (Homebrew on Apple Silicon: `/opt/homebrew/etc/supervisor.d/upass-sync.ini`). Replace `/srv/upass-sync` throughout with the actual **absolute path** and set `user=` to the service account (or omit it for Supervisor running as that same non-root user). Gunicorn binds only `127.0.0.1:18765`; keep a trusted HTTPS proxy, such as Tailscale Serve, in front of it. Do not publish the HTTP port.
+
+```sh
+sudo supervisorctl reread
+sudo supervisorctl update upass-sync
+sudo supervisorctl status upass-sync
+# Maintenance: sudo supervisorctl restart upass-sync
+```
+
+For a **new** slot only, run `UPASS_DB="$ROOT/data/sync.db" "$ROOT/venv/bin/python" "$ROOT/app/sync.py"` as the service account. For an existing server, stop the original writer, migrate a consistent SQLite backup (including all slots), and start only the new service. No token rotation or re-pairing is needed. Keep the old database offline as a backup; do not roll back to a stale copy after new writes.
+
+## Alternative: Docker Compose
 
 Use Docker Compose on a host with persistent local disk. Point a DNS name at it and allow inbound TCP 80/443. Caddy obtains a publicly trusted certificate. The app requires HTTPS with a trusted public CA, including on phones: do not disable certificate checks or expose the internal HTTP port.
 
@@ -19,8 +43,8 @@ The last command provisions **one** vault and prints a random `/v1/vaults/<id>` 
 ## Connect two devices
 
 1. On device A, back up and unlock a real vault. Open **Tools → Vault sync… → Encrypted server sync** on macOS (on other platforms: **Settings → Encrypted server sync**), enter its vault URL and sync token, and select **Sync now**. This publishes an encrypted snapshot to the empty slot. Demo vaults cannot sync.
-2. On device B (desktop or phone), select an **unused local vault name** on the lock screen. Enter the **original vault's master password** in the master password field, open **Restore from sync server…**, enter the same URL and token, and select **Restore server vault**. Do not select Create vault: that would create a different key. Restore authenticates the snapshot locally and never replaces an existing vault.
-3. After editing, open the same sync panel and sync. Sync is **manual**; a locked or offline device never needs the server to use its local data. Tokens are not saved after leaving the sync panel in this preview. An in-flight upload can finish after locking, but a late result cannot change a new session.
+2. On device B (desktop or phone), open **Restore from sync server…** on the lock screen. Enter the same URL and token and choose **Download encrypted snapshot**. Next choose an **unused local vault name**, enter the **original vault's master password**, and verify to restore. Do not select Create vault: that would create a different key. Restore authenticates the snapshot locally and never replaces an existing vault.
+3. After editing, open the same sync panel and sync. Sync is **manual**; a locked or offline device never needs the server to use its local data. After a successful sync or restore, this device encrypts the URL and token separately from the vault snapshot. Unlock the same local vault and select **Sync now** to reuse the connection. **Forget connection** removes the saved pair from this device; it does not revoke the server token or erase sync history. An in-flight upload can finish after locking, but a late result cannot change a new session.
 
 ## What happens on conflict?
 

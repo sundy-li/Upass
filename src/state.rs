@@ -52,6 +52,7 @@ pub struct Store {
     pub root: Signal<Result<std::path::PathBuf>>,
     pub prefs: Signal<crate::preferences::Prefs>,
     pub vault_name: Signal<String>,
+    pub choosing_vault: Signal<bool>,
     #[cfg(any(target_os = "macos", target_os = "android"))]
     pub bio_attempt: Signal<Option<(u64, String)>>,
     pub session: Signal<Option<Rc<RefCell<Session>>>>,
@@ -77,14 +78,22 @@ pub struct Store {
 impl Store {
     pub fn new() -> Self {
         let root = crate::vault::home();
+        let prefs = root
+            .as_ref()
+            .map(|p| crate::preferences::Prefs::load(p))
+            .unwrap_or_default();
+        let name = root
+            .as_ref()
+            .ok()
+            .and_then(|r| crate::library::path(r, &prefs.last_vault).ok())
+            .filter(|p| crate::vault::exists(p))
+            .map(|_| prefs.last_vault.clone())
+            .unwrap_or_else(|| crate::library::PERSONAL.into());
         Self {
-            prefs: signal(
-                root.as_ref()
-                    .map(|p| crate::preferences::Prefs::load(p))
-                    .unwrap_or_default(),
-            ),
+            prefs: signal(prefs),
             root: signal(root),
-            vault_name: signal(crate::library::PERSONAL.to_owned()),
+            vault_name: signal(name),
+            choosing_vault: signal(false),
             #[cfg(any(target_os = "macos", target_os = "android"))]
             bio_attempt: signal(None),
             session: signal_with(None, SignalEquals::Never),
@@ -126,6 +135,9 @@ impl Store {
     }
     pub fn begin(self, s: Session) {
         self.bridge.set(None);
+        if !s.is_demo() {
+            self.set_pref(|p| p.last_vault = self.vault_name.get_untracked());
+        }
         let backup_error = s.rotate_backups().err();
         self.filter.set(Filter::All);
         self.query.set(String::new());
@@ -161,6 +173,7 @@ impl Store {
         }
     }
     pub fn lock(self) {
+        self.choosing_vault.set(false);
         #[cfg(target_os = "macos")]
         {
             self.agent_prompt.set(None);

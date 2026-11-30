@@ -54,7 +54,7 @@ ditto "$kit" dist/Upass-0.1.9
 # Provide the optional self-host kit locally without copying runtime DBs or tokens.
 mkdir -p dist/Upass-0.1.9/server dist/Upass-0.1.9/docs
 install -m 644 docs/HOSTED-OFFER.md dist/Upass-0.1.9/docs/HOSTED-OFFER.md
-for f in sync.py Dockerfile .dockerignore compose.yaml Caddyfile LICENSE README.md; do
+for f in sync.py Dockerfile .dockerignore compose.yaml Caddyfile upass-sync.ini.example LICENSE README.md; do
   install -m 644 "server/$f" "dist/Upass-0.1.9/server/$f"
 done
 codesign --verify --strict dist/Upass-0.1.9/Upass.app

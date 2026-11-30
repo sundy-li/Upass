@@ -1,0 +1,19 @@
+; Add only this program to the host's existing Supervisor include directory.
+; Replace /srv/upass-sync and user=upass with the actual absolute path and non-root account.
+[program:upass-sync]
+directory=/srv/upass-sync/app
+command=/srv/upass-sync/venv/bin/gunicorn --bind=127.0.0.1:18765 --workers=2 --timeout=60 sync:app
+user=upass
+environment=UPASS_DB="/srv/upass-sync/data/sync.db",PYTHONDONTWRITEBYTECODE="1"
+umask=077
+autostart=true
+autorestart=true
+startsecs=3
+startretries=5
+stopsignal=TERM
+stopwaitsecs=40
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=AUTO
+stdout_logfile_maxbytes=5MB
+stdout_logfile_backups=2

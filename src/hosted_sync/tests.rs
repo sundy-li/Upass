@@ -2,6 +2,53 @@ use super::*;
 use crate::model::{Entry, Kind};
 
 #[test]
+fn snapshot_progress_reports_only_received_bytes() {
+    let body = vec![17; 96 * 1024];
+    for total in [None, Some(body.len() as u64)] {
+        let mut updates = vec![];
+        assert_eq!(
+            read_snapshot(body.as_slice(), total, |n, t| {
+                assert_eq!(t, total);
+                updates.push((n, Download::Receiving(n, t).percent()));
+            })
+            .unwrap(),
+            body
+        );
+        assert_eq!(updates.first(), Some(&(0, total.map(|_| 0))));
+        assert_eq!(updates.last(), Some(&(body.len(), total.map(|_| 100))));
+        assert!(updates.len() > 2 && updates.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+    let mut last = None;
+    assert_eq!(
+        read_snapshot(body.as_slice(), Some(2 * body.len() as u64), |n, t| last =
+            Some(Download::Receiving(n, t))),
+        Err(INCOMPLETE)
+    );
+    assert_eq!(last.unwrap().percent(), Some(50));
+    assert_eq!(
+        read_snapshot(&[][..], Some(MAX_SNAPSHOT as u64 + 1), |_, _| panic!()),
+        Err(TOO_LARGE)
+    );
+    assert!(
+        read_snapshot(
+            std::io::repeat(0).take(MAX_SNAPSHOT as u64 + 1),
+            None,
+            |_, _| {}
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn download_failures_distinguish_access_timeout_and_server_errors() {
+    assert!(check_download_status(200).is_ok());
+    assert_ne!(check_download_status(403), check_download_status(404));
+    assert_eq!(check_download_status(504), Err(TIMED_OUT));
+    assert_ne!(check_download_status(429), check_download_status(503));
+    assert_eq!(revision(None), Err(BAD_RESPONSE));
+}
+
+#[test]
 fn bearer_credentials_only_go_to_an_explicit_https_slot() {
     let id = "b".repeat(32);
     let path = format!("/v1/vaults/{id}");
@@ -48,8 +95,22 @@ fn two_devices_over_https() {
     entry.secret = "never-on-server-fixture".into();
     alice.transact(|r| r.put(entry)).unwrap();
     let first = write(&mut alice, remote.get().unwrap());
-    let mut bob = Session::restore_bytes(b.path(), first.bytes.clone(), pass).unwrap();
+    let bob = Session::restore_bytes(b.path(), first.bytes.clone(), pass).unwrap();
     bob.remember(&endpoint, &first).unwrap();
+    bob.save_pairing(&Pairing {
+        endpoint: remote.endpoint.clone(),
+        token: remote.token.clone(),
+    })
+    .unwrap();
+    drop(bob);
+    let mut bob = Session::unlock(b.path(), pass).unwrap();
+    let pair = bob.load_pairing().unwrap().unwrap();
+    let mut resumed = Remote::new(pair.endpoint, pair.token.to_string()).unwrap();
+    resumed.agent = remote.agent.clone(); // trust the same temporary CA
+    assert!(matches!(
+        bob.reconcile(&endpoint, resumed.get().unwrap()).unwrap(),
+        Step::Done(_)
+    ));
     alice
         .transact(|r| {
             r.entries[0].secret = "alpha".into();

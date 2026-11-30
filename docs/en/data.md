@@ -17,4 +17,4 @@ To test a backup, restore the `.upass` file into a new vault using the master pa
 
 ## Optional encrypted server sync (0.5 source preview)
 
-Self-host one vault slot per vault, then manually sync from a phone or desktop. Devices encrypt before upload and resolve concurrent edits locally; the server never needs the master password. See the [deployment, pairing and conflict guide](../../server/README.md). This feature is in the source preview, not the published 0.4.1 binaries. No paid account is required.
+Self-host one vault slot per vault, then manually sync from a phone or desktop. After a successful sync or restore, the URL and token are saved encrypted on that device for that vault, not in the snapshot. Next time, unlock and choose **Sync now**. Use **Forget connection** to remove them locally before switching servers or tokens. Devices encrypt before upload and resolve concurrent edits locally; the server never needs the master password. See the [deployment, pairing and conflict guide](../../server/README.md). This feature is in the source preview, not the published 0.4.1 binaries. No paid account is required.

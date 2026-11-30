@@ -31,9 +31,11 @@ pub use biometric::enrolled;
 pub(crate) use biometric::{prefer_biometric, prefers_biometric};
 mod exchange;
 pub(crate) mod hosted;
+pub(crate) mod removal;
 mod rotation;
 #[cfg(target_os = "macos")]
 pub(crate) mod ssh_trust;
+pub(crate) mod sync_pairing;
 const MAX: u64 = 16 * 1024 * 1024;
 const IO: &str = "无法读写保管库。请检查文件权限和剩余磁盘空间。";
 const AUTH: &str = "无法解锁：主密码不正确，或文件已损坏。";
@@ -79,8 +81,11 @@ fn seal_as(data: &Records, k: &Key, salt: &[u8; 16], magic: &[u8; 8]) -> Result<
     out.extend(ct);
     Ok(out)
 }
+pub(crate) fn has_vault_header(bytes: &[u8]) -> bool {
+    bytes.len() >= 52 && (bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY))
+}
 fn open(bytes: &[u8], pass: &str) -> Result<(Records, Key, [u8; 16])> {
-    if bytes.len() < 52 || !(bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY)) {
+    if !has_vault_header(bytes) {
         return Err("无法识别保管库格式，文件未被更改。");
     }
     let salt: [u8; 16] = bytes[8..24].try_into().unwrap();
@@ -104,7 +109,8 @@ fn decode(bytes: &[u8], k: &Key) -> Result<Records> {
             )
             .map_err(|_| AUTH)?,
     );
-    let data: Records = serde_json::from_slice(&plain).map_err(|_| AUTH)?;
+    let data: Records =
+        serde_json::from_slice(&plain).map_err(|_| "已解密，但保管库内容格式不受支持或不完整。")?;
     let mut ids = HashSet::new();
     if data.entries.len() > 10_000
         || data
@@ -209,6 +215,69 @@ struct Disk {
     salt: [u8; 16],
     last: Vec<u8>,
 }
+#[cfg(test)]
+#[test]
+fn independent_v2_unicode_restore_and_unlock() {
+    // Independent argon2-cffi + cryptography fixture; exact UTF-8, including trailing space.
+    let bytes = data_encoding::HEXLOWER.decode(b"5550415353020d0a000102030405060708090a0b0c0d0e0f000102030405060708090a0b4d0889aff062b1329beb81c6c45784bd18ab6e592fa11892ccb46d3fda54cdc39299d709365e953fc5cb2ee9bc8b15ae808022").unwrap();
+    let pass = "首🔑 e\u{301} ! ";
+    let dir = tempfile::tempdir().unwrap();
+    assert!(Session::restore_bytes(dir.path(), bytes.clone(), pass.trim_end()).is_err());
+    assert!(!exists(dir.path()));
+    let s = VerifiedSnapshot::verify(bytes.clone(), pass)
+        .unwrap()
+        .install(dir.path())
+        .unwrap();
+    assert_eq!(s.data.labels, ["fixture"]);
+    drop(s);
+    assert!(Session::restore_bytes(dir.path(), bytes, pass).is_err());
+    let mut times = vec![];
+    for _ in 0..5 {
+        let start = std::time::Instant::now();
+        assert_eq!(
+            Session::unlock(dir.path(), pass).unwrap().data.labels,
+            ["fixture"]
+        );
+        times.push(start.elapsed().as_millis());
+    }
+    eprintln!("fixture file + KDF + authenticated decode (ms): {times:?}");
+}
+/// Authenticated restore candidate. No local vault file is created until install.
+pub(crate) struct VerifiedSnapshot {
+    bytes: Vec<u8>,
+    data: Records,
+    key: Key,
+    salt: [u8; 16],
+}
+impl VerifiedSnapshot {
+    pub(crate) fn verify(bytes: Vec<u8>, pass: &str) -> Result<Self> {
+        if bytes.len() as u64 > MAX {
+            return Err(IO);
+        }
+        let (data, key, salt) = open(&bytes, pass)?;
+        Ok(Self {
+            bytes,
+            data,
+            key,
+            salt,
+        })
+    }
+    pub(crate) fn install(self, dir: &Path) -> Result<Session> {
+        let g = guard(dir)?;
+        let path = dir.join("personal.upass");
+        write(&path, &self.bytes, true)?;
+        Ok(Session {
+            data: self.data,
+            disk: Some(Disk {
+                path,
+                _guard: g,
+                key: self.key,
+                salt: self.salt,
+                last: self.bytes,
+            }),
+        })
+    }
+}
 pub struct Session {
     pub data: Records,
     disk: Option<Disk>,
@@ -267,23 +336,7 @@ impl Session {
         Self::restore_bytes(dir, read(source)?, pass)
     }
     pub(crate) fn restore_bytes(dir: &Path, last: Vec<u8>, pass: &str) -> Result<Self> {
-        if last.len() as u64 > MAX {
-            return Err(IO);
-        }
-        let g = guard(dir)?;
-        let path = dir.join("personal.upass");
-        let (data, key, salt) = open(&last, pass)?;
-        write(&path, &last, true)?;
-        Ok(Self {
-            data,
-            disk: Some(Disk {
-                path,
-                _guard: g,
-                key,
-                salt,
-                last,
-            }),
-        })
+        VerifiedSnapshot::verify(last, pass)?.install(dir)
     }
     pub fn transact(&mut self, f: impl FnOnce(&mut Records) -> Result<()>) -> Result<()> {
         let mut next = self.data.clone();
@@ -300,6 +353,8 @@ impl Session {
         check_new(new, confirm)?;
         let _verified = open(&d.last, old)?;
         self.disable_biometry()?;
+        // A rekey needs a new server slot; never reuse its old bearer credential.
+        self.forget_pairing()?;
         let d = self.disk.as_mut().unwrap();
         let salt = random();
         let key = derive(new, &salt)?;
