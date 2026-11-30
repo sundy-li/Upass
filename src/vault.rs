@@ -32,6 +32,8 @@ pub(crate) use biometric::{prefer_biometric, prefers_biometric};
 mod exchange;
 pub(crate) mod hosted;
 mod rotation;
+#[cfg(target_os = "macos")]
+pub(crate) mod ssh_trust;
 const MAX: u64 = 16 * 1024 * 1024;
 const IO: &str = "无法读写保管库。请检查文件权限和剩余磁盘空间。";
 const AUTH: &str = "无法解锁：主密码不正确，或文件已损坏。";

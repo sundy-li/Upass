@@ -151,6 +151,15 @@ struct Scope {
     server_entry: bool,
 }
 impl Scope {
+    fn destination(&self) -> crate::vault::ssh_trust::Destination<'_> {
+        crate::vault::ssh_trust::Destination {
+            id: self.id,
+            public: &self.pubkey,
+            nonce: &self.key_nonce,
+            host: &self.host,
+            user: &self.user,
+        }
+    }
     fn still_eligible(&self, records: &crate::model::Records) -> bool {
         records.get(self.id).is_some_and(|e| {
             eligible(e)
@@ -392,7 +401,7 @@ impl Agent {
                         .borrow()
                         .get(&p.scope)
                         .is_some_and(|g| g.rev == p.rev && live_until(g.until, Instant::now()));
-                    if cached {
+                    if cached || st.read(|s| s.trusts_destination(&p.scope.destination())) {
                         self.finish(st, &p, None);
                     } else if st.agent_prompt.with_untracked(Option::is_none) {
                         st.agent_prompt.set(Some(p));
@@ -501,9 +510,16 @@ impl Agent {
             string(&mut signed, &sig);
             let mut out = vec![14];
             string(&mut out, &signed);
-            if reply(&mut p.socket.borrow_mut(), &out).is_ok()
-                && let Some(expiry) = remember.and_then(|choice| choice.expiry(Instant::now()))
-            {
+            if reply(&mut p.socket.borrow_mut(), &out).is_err() {
+                return;
+            }
+            if matches!(remember, Some(Choice::TrustedDestination)) {
+                if let Some(Err(e)) =
+                    st.read(|s| Some(s.remember_destination(&p.scope.destination())))
+                {
+                    st.say(e);
+                }
+            } else if let Some(expiry) = remember.and_then(|choice| choice.expiry(Instant::now())) {
                 self.allowed.borrow_mut().insert(
                     p.scope.clone(),
                     Grant {
@@ -535,6 +551,7 @@ pub enum Choice {
     Lock,
     Once,
     Hours(u16),
+    TrustedDestination,
 }
 impl Choice {
     fn expiry(self, now: Instant) -> Option<Option<Instant>> {

@@ -305,6 +305,7 @@ pub fn agent_prompt(st: Store, p: std::rc::Rc<crate::key_agent::Prompt>) -> View
     let choice = move || match mode.get_untracked() {
         0 => Some(Choice::Lock),
         1 => Some(Choice::Once),
+        3 => Some(Choice::TrustedDestination),
         _ => match hours.get_untracked().trim().parse::<u16>() {
             Ok(n @ 1..=168) => Some(Choice::Hours(n)),
             _ => {
@@ -383,7 +384,7 @@ pub fn agent_prompt(st: Store, p: std::rc::Rc<crate::key_agent::Prompt>) -> View
         ))
         .child(
             row().flex_wrap().children(
-                ["记住到锁库", "仅一次", "自定义小时"]
+                ["记住到锁库", "仅一次", "自定义小时", "始终信任此连接（所有本机应用）"]
                     .into_iter()
                     .enumerate()
                     .map(|(i, t)| {
@@ -401,6 +402,10 @@ pub fn agent_prompt(st: Store, p: std::rc::Rc<crate::key_agent::Prompt>) -> View
                     }),
             ),
         )
+        .child(when(
+            move || mode.get() == 3,
+            move || label("解锁期间，所有本机应用均可使用这把密钥登录上述账号和主机。规则下次解锁仍有效。", 14., ALERT),
+        ))
         .child(when(
             move || mode.get() == 2,
             move || named("小时（1–168）", field("小时", hours, false)),

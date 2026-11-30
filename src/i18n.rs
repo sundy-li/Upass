@@ -89,9 +89,23 @@ pub fn tr(s: &str) -> &str {
         "定时模式按解锁后的时长锁库；切入后台也会锁库。" => {
             "Timed mode locks after the specified session duration or when the app enters the background."
         }
-        "让系统 SSH 和 Git 使用保管库密钥签名。锁库会清除所有签名授权。" => {
-            "Allow SSH and Git to sign with vault keys. Locking revokes all signing permissions."
+        "锁库会停止 SSH 签名。受信任连接的规则在下次解锁后恢复。" => {
+            "Locking stops SSH signing. Trusted connections resume when you next unlock."
         }
+        "始终信任此连接（所有本机应用）" => {
+            "Always trust this connection (all local apps)"
+        }
+        "解锁期间，所有本机应用均可使用这把密钥登录上述账号和主机。规则下次解锁仍有效。" => {
+            "While unlocked, any local app can use this key for this account and host. Trust persists across unlocks."
+        }
+        "撤销本库所有受信任的 SSH 连接" => {
+            "Revoke all trusted SSH connections for this vault"
+        }
+        "本库 SSH 信任规则已撤销。" => "Trusted SSH connections revoked for this vault.",
+        "无法读取 SSH 信任规则，请清除后重试。" => {
+            "Cannot read trusted SSH connections. Clear them and try again."
+        }
+        "SSH 信任规则已满。" => "The SSH trust list is full.",
         "关闭 SSH Agent 并撤销授权" => "Disable SSH Agent and revoke permissions",
         "启用 SSH Agent" => "Enable SSH Agent",
         "复制 IdentityAgent 配置行" => "Copy IdentityAgent configuration line",

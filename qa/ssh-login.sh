@@ -20,4 +20,13 @@ touch "$t/lock-now"; for ((i=0;i<100;i++));do [[ ! -S "$t/.upass-ssh/sign.sock" 
 touch "$t/unlock-now"; wait_file "$t/.upass-ssh/sign.sock"; auth >"$t/out"; grep -qx SSH_FIXTURE_OK "$t/out"; [[ $(<"$t/prompts") == 4 ]]
 touch "$t/edit-note"; for ((i=0;i<100;i++)); do [[ ! -f "$t/edit-note" ]] && break; sleep .05; done; [[ ! -f "$t/edit-note" ]]
 auth >"$t/out"; grep -qx SSH_FIXTURE_OK "$t/out"; [[ $(<"$t/prompts") == 4 ]]
-echo 'PASS: native OpenSSH agent denial, once, timed reuse, lock invalidation and until-lock reuse across unrelated edits.'
+cycle(){
+  touch "$t/lock-now"; for ((i=0;i<100;i++)); do [[ ! -S "$t/.upass-ssh/sign.sock" ]] && break; sleep .05; done
+  [[ ! -S "$t/.upass-ssh/sign.sock" ]]; if auth; then exit 1; fi
+  touch "$t/unlock-now"; wait_file "$t/.upass-ssh/sign.sock"
+}
+cycle; auth >"$t/out"; [[ $(<"$t/prompts") == 5 ]]
+cycle; auth >"$t/out"; grep -qx SSH_FIXTURE_OK "$t/out"; [[ $(<"$t/prompts") == 5 ]]
+touch "$t/revoke-trust"; for ((i=0;i<100;i++)); do [[ ! -f "$t/revoke-trust" ]] && break; sleep .05; done
+auth >"$t/out"; [[ $(<"$t/prompts") == 6 ]]
+echo 'PASS: native OpenSSH denial, scoped reuse, persistent destination trust, lock and revocation.'

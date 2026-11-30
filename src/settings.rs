@@ -591,7 +591,7 @@ pub fn settings(st: Store) -> impl IntoElement {
                     }
                 }))
                 .child(label(
-                    "让系统 SSH 和 Git 使用保管库密钥签名。锁库会清除所有签名授权。",
+                    "锁库会停止 SSH 签名。受信任连接的规则在下次解锁后恢复。",
                     14.,
                     MUTED,
                 ))
@@ -607,6 +607,10 @@ pub fn settings(st: Store) -> impl IntoElement {
                         move || {
                             st.set_pref(|p| p.ssh_agent = !enabled);
                             st.refresh_agent();
+                            if enabled && let Some(Err(e)) = st.read(|s| Some(s.clear_ssh_trust()))
+                            {
+                                st.say(e);
+                            }
                         },
                     )
                 }))
@@ -631,6 +635,18 @@ pub fn settings(st: Store) -> impl IntoElement {
                     "仅适用于已启用 Touch ID 的库。关闭后，先点允许再验证。",
                     13.,
                     MUTED,
+                ))
+                .child(action(
+                    "撤销本库所有受信任的 SSH 连接",
+                    false,
+                    move || match st.read(|s| Some(s.clear_ssh_trust())) {
+                        Some(Ok(())) => {
+                            st.refresh_agent();
+                            st.say("本库 SSH 信任规则已撤销。");
+                        }
+                        Some(Err(e)) => st.say(e),
+                        None => (),
+                    },
                 ))
                 .child(action("复制 IdentityAgent 配置行", false, move || {
                     st.copy("    IdentityAgent ~/.upass-ssh/sign.sock")

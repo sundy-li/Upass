@@ -56,6 +56,10 @@ fn SshProbe() -> impl IntoElement {
             st.begin(vault::Session::unlock(&dir, pass).unwrap());
             std::fs::remove_file(home.join("unlock-now")).unwrap();
         }
+        if home.join("revoke-trust").is_file() {
+            assert!(st.read(|s| s.clear_ssh_trust().is_ok()));
+            std::fs::remove_file(home.join("revoke-trust")).unwrap();
+        }
         if home.join("edit-note").is_file() {
             let mut note = model::Entry::blank(model::Kind::Note);
             note.title = "Unrelated fixture note".into();
@@ -80,6 +84,7 @@ fn SshProbe() -> impl IntoElement {
                     match n {
                         2 => Choice::Once,
                         3 => Choice::Hours(2),
+                        5 => Choice::TrustedDestination,
                         _ => Choice::Lock,
                     },
                 )
