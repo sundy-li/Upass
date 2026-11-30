@@ -1,6 +1,6 @@
 # Migration, backup and sync
 
-[Home](../../README.md) · [简体中文](../zh/data.md)
+[Home](../../README.md) · [Simplified Chinese](../zh/data.md)
 
 ## Import and export
 

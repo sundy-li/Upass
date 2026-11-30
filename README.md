@@ -2,7 +2,7 @@
 
 **Free password management. Encrypted storage on your device.** No account required. Upass works offline on macOS, Windows, Android and iOS.
 
-**English** · [简体中文](README.zh-CN.md) · [Website](https://upass-vault.pages.dev/) · [Downloads](https://github.com/sundy-li/Upass/releases)
+**English** · [Simplified Chinese](README.zh-CN.md) · [Website](https://upass-vault.pages.dev/) · [Downloads](https://github.com/sundy-li/Upass/releases)
 
 | Browse and inspect an item | Create an entry in dark mode |
 | --- | --- |
@@ -11,7 +11,7 @@
 ## Install and try it
 
 1. **Apple Silicon Mac, macOS 14+:** Download the macOS ZIP from [Releases](https://github.com/sundy-li/Upass/releases), unzip it and open `Upass.app`. The preview is ad-hoc signed, not notarized. For other platforms, see the [platform guide](docs/en/build.md).
-2. Select **体验演示库** to explore without real credentials. To use English, open settings (`⌘,` on Mac) and choose **软件语言 → English**. Demo changes are not saved.
+2. If the app opens in Chinese, open Settings (`⌘,` on Mac) and select **English** under **Language**. On the welcome screen, select **Try demo vault** to explore with sample logins. Demo changes are not saved.
 3. Create your own vault with a master password of at least 12 characters. Add and save a test login, press `⌘L` on Mac, then unlock it again. There is no password reset service; keep an independent encrypted backup.
 
 ## Guides

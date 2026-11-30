@@ -1,10 +1,10 @@
 # Using your vault
 
-[Home](../../README.md) · [简体中文](../zh/vault.md)
+[Home](../../README.md) · [Simplified Chinese](../zh/vault.md)
 
 ## Choose a vault
 
-1. Select **体验演示库** to try the demo without entering real credentials. To switch the initial Chinese interface to English, open settings (`⌘,` on Mac), then select **软件语言 → English**.
+1. If the app opens in Chinese, open Settings (`⌘,` on Mac) and select **English** under **Language**. On the welcome screen, select **Try demo vault** to explore with sample logins. Demo changes are not saved.
 2. Create a real vault with a master password of at least 12 characters. Add a test entry, lock the vault, then unlock it again to check persistence. There is no master-password reset service.
 3. Use separate vaults for separate purposes. Their files, salts and passwords are independent. **Vault names are not encrypted.** To test a backup, restore it into a *new* vault using the password from the time of backup; do not delete the original vault.
 

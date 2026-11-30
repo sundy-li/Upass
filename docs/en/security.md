@@ -1,6 +1,6 @@
 # Locking, biometrics and SSH
 
-[Home](../../README.md) · [简体中文](../zh/security.md)
+[Home](../../README.md) · [Simplified Chinese](../zh/security.md)
 
 ## Auto-lock
 

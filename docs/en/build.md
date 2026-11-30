@@ -1,6 +1,6 @@
 # Build, test and package Upass
 
-[Home](../../README.md) · [简体中文](../zh/build.md)
+[Home](../../README.md) · [Simplified Chinese](../zh/build.md)
 
 ## Build from source
 
