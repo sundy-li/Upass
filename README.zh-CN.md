@@ -8,6 +8,12 @@
 | --- | --- |
 | ![保管库列表与选中条目的详情并排显示](docs/zh-CN-light-vault.png) | ![新建条目时仍可看到原来的列表](docs/zh-CN-dark-new-entry.png) |
 
+## 设计理念
+
+**安全第一。** 我们希望你能用 Upass 替代 1Password，而不必把保管库交给云服务。这是我们努力的方向，不代表现在已支持所有功能。例如，Upass 目前还不支持通行密钥（passkey）；迁移前请先核对[导入范围](docs/zh/data.md)。
+
+**默认零字节网络传输。** 加密保管库保存在你的设备上。解锁、查找账号、保存密码，这些日常操作都不会产生网络流量。如果你选择跨设备同步，传输由你手动发起：设备先加密快照，再上传；主密码始终留在本机。
+
 ## 安装与试用
 
 1. **Apple Silicon Mac，macOS 14 或更新版本**：从[发行页](https://github.com/sundy-li/Upass/releases)下载 macOS ZIP，解压后打开 `Upass.app`。预览包使用 ad-hoc 签名，未公证。其他平台见[多端构建指南](docs/zh/build.md)。

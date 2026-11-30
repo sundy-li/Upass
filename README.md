@@ -8,6 +8,12 @@
 | --- | --- |
 | ![Filtered vault list beside the selected login’s details](docs/en-light-vault.png) | ![New entry editor with the vault list still visible](docs/en-dark-new-entry.png) |
 
+## Design principles
+
+**Security comes first.** Our goal is to let you replace 1Password without having to put your vault in the cloud. That is a design goal, not a claim of feature parity: Upass does not yet support passkeys. Check the [migration guide](docs/en/data.md) before switching.
+
+**Zero bytes by default.** Upass stores your encrypted vault on your device. Unlocking it, searching for a login or saving a password sends zero bytes over the network. If you choose to sync, you start the transfer yourself: your device encrypts the snapshot before upload, and your master password stays on your device.
+
 ## Install and try it
 
 1. **Apple Silicon Mac, macOS 14+:** Download the macOS ZIP from [Releases](https://github.com/sundy-li/Upass/releases), unzip it and open `Upass.app`. The preview is ad-hoc signed, not notarized. For other platforms, see the [platform guide](docs/en/build.md).
