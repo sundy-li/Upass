@@ -1,0 +1,25 @@
+# Using your vault
+
+[Home](../../README.md) · [简体中文](../zh/vault.md)
+
+## Choose a vault
+
+1. Select **体验演示库** to try the demo without entering real credentials. To switch the initial Chinese interface to English, open settings (`⌘,` on Mac), then select **软件语言 → English**.
+2. Create a real vault with a master password of at least 12 characters. Add a test entry, lock the vault, then unlock it again to check persistence. There is no master-password reset service.
+3. Use separate vaults for separate purposes. Their files, salts and passwords are independent. **Vault names are not encrypted.** To test a backup, restore it into a *new* vault using the password from the time of backup; do not delete the original vault.
+
+## Entries, search and attachments
+
+| Feature | Behavior and limits |
+|---|---|
+| Entries | Create logins, cards, notes, email accounts, identities and servers. Add custom secret fields, tags and favorites. Archive an item or move it to the trash and restore it later. Search does not scan passwords, TOTP seeds, secret-field values or notes. |
+| Passwords and TOTP | Generate 16-, 24- or 32-character passwords. Check for missing, short or repeated passwords locally. Import Base32 or `otpauth://totp` seeds; SHA-1/256/512, six or eight digits and custom periods are supported. No HOTP or QR scanning. |
+| History, attachments and sharing | Keep up to five previous passwords. Up to four attachments per entry, 1 MiB each; the whole vault is limited to 16 MiB. Exporting an attachment writes plaintext. An encrypted item share uses a separate passphrase, excludes history and cannot be revoked. |
+
+**macOS menu bar:** **File** holds import, export, backup/recovery and receiving encrypted shares. **View** switches lists; **Items** creates, edits and duplicates entries. **Tools** opens password checks, vault sync or Chrome extension pairing. Opening a tool does not start a transfer or enable pairing. Appearance, language, shortcuts and biometric preferences remain in vault settings.
+
+**macOS:** `⌘F` searches, `⌘N` creates an entry, `⌘S` saves a draft and `⌘L` locks (discarding unsaved edits). Quick Access defaults to `⌃⌥Space`; search and select with the arrow keys. Return opens the selected item’s actions; type to filter them and press Return to execute. Escape returns to the original query, then dismisses the panel. `⌘U` and `⌘T` still copy the username and TOTP directly. It does not type into other applications. Adjust shortcuts, language and light/dark themes in settings.
+
+## Chrome extension
+
+**Chrome (optional):** load the kit's `extension/` folder as an unpacked extension. On macOS, open **Tools → Extension pairing** in an unlocked real vault, and paste the session code into the extension popup, **not the website**. Grant access only to trusted HTTPS sites. Locking the app ends pairing; the extension does not submit logins for you. See the [English quick start](../START-HERE.en.txt).

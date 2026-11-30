@@ -1,0 +1,23 @@
+# Locking, biometrics and SSH
+
+[Home](../../README.md) · [简体中文](../zh/security.md)
+
+## Auto-lock
+
+In **Settings → Privacy and locking**, timed mode defaults to five minutes of inactivity and locks on sleep or screen lock. Enter a positive whole number of minutes to change the timeout, or choose **Stay unlocked until quit** to disable automatic locking, including on sleep or screen lock. Manual lock and authentication after restarting still apply. Copy buttons clear *their own* clipboard item after 30 seconds, not a newer item.
+
+**Other platforms:** Timed mode locks on a background event or after the selected session duration (default: five minutes). Stay unlocked until quit disables both triggers. The macOS global Quick Access window, shortcut recorder and timed clipboard are not available. Phones show categories, entries and details as separate views and do not pair with the Chrome extension.
+
+## Biometric unlock
+
+First unlock a real vault with its master password. In vault settings, under **Privacy and locking**, re-enter the password and choose **Enable biometrics for this vault**. The lock screen will then offer **Unlock with biometrics**. On Android, select **Always try biometrics first** on the lock screen to show the system prompt on subsequent unlocks. Back or Cancel returns to password entry; clear the checkbox to return to manual prompts. This is an opt-in for one vault on one device. macOS supports Touch ID, iOS supports Touch ID or Face ID, and Android uses a system-classified strong biometric. Windows uses the master password and does not provide Windows Hello.
+
+The app does not store your master password or fingerprint. The OS protects access to the vault key; Upass still authenticates the encrypted vault before opening it. If authentication is cancelled, the device has no enrolled biometric or the enrollment changes, use the master password. Re-enable biometrics after changing the master password or moving to another device. Test success, cancellation, changes to enrollment and password fallback on a physical device before relying on it.
+
+## SSH Agent
+
+A server entry stores connection details and an optional password. Copy the connection command or credential when needed; there is no password autofill or key association. Create/import Ed25519 keys in separate SSH Key entries, enable the macOS agent and select it with `IdentityAgent ~/.upass-ssh/sign.sock`. Signing approvals support once, until lock or up to 168 hours (locking revokes early). Existing embedded server keys remain usable.
+
+## Encrypted files
+
+The default Mac vault is `~/Library/Application Support/Upass/personal.upass`; named vaults live under `vaults/` in that directory. Windows uses `%LOCALAPPDATA%\Upass`, and mobile hosts use the app's private data directory. Transfer encrypted `.upass` backups, not biometric enrollment files. The vault uses Argon2id and AES-256-GCM; it reads format v1 and writes v2. Encryption at rest cannot protect data already visible on a compromised or unlocked device.

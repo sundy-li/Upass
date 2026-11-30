@@ -11,5 +11,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor(en ? 'Arc workspace' : 'Arc 工作空间');
     expect(app.texts()).toContain(en ? 'Inspector' : '条目详情');
     await app.screenshot(`docs/${lang}-${colorScheme}-vault.png`);
+    if (colorScheme === 'dark') {
+      await app.press(en ? 'New item' : '新建条目');
+      await app.waitFor(en ? 'Item name' : '条目名称');
+      await app.screenshot(`docs/${lang}-dark-new-entry.png`);
+    }
   });
 }
