@@ -66,12 +66,13 @@ private func onMain<T>(_ f: () -> T) -> T {
     if Thread.isMainThread { return f() }
     return DispatchQueue.main.sync(execute: f)
 }
-@_cdecl("up_gate_bio_start") public func gateStart() -> UInt64 {
-    onMain {
+@_cdecl("up_gate_bio_start") public func gateStart(_ reason: UnsafePointer<CChar>) -> UInt64 {
+    let purpose = String(cString: reason)
+    return onMain {
         guard NSApp.isActive, let w = NSApp.keyWindow, w.title == "Upass", let host = w.contentView, w.isVisible, !w.isMiniaturized else { return 0 }
         if let current = gate { dismiss(current.id) }
         let context = LAContext()
-        context.localizedReason = "解锁 Upass 保管库"
+        context.localizedReason = purpose
         context.localizedFallbackTitle = ""
         let icon = LAAuthenticationView(context: context, controlSize: .regular)
         icon.translatesAutoresizingMaskIntoConstraints = false

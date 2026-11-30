@@ -324,7 +324,11 @@ pub fn gate(st: Store) -> impl IntoElement {
                 #[cfg(target_os = "macos")]
                 let generation = crate::privacy::lock_generation();
                 #[cfg(target_os = "macos")]
-                let Some(widget) = crate::biometry::embedded::Gate::start() else {
+                let Some(widget) = crate::biometry::embedded::Gate::start(if english() {
+                    "Unlock the Upass vault"
+                } else {
+                    "解锁 Upass 保管库"
+                }) else {
                     busy.set(false);
                     return;
                 };

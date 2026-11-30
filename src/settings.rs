@@ -610,6 +610,28 @@ pub fn settings(st: Store) -> impl IntoElement {
                         },
                     )
                 }))
+                .child(dynamic(move || {
+                    use crate::preferences::SshSigning::*;
+                    let direct = st.prefs.get().ssh_signing == TouchIdDirect;
+                    action(
+                        if direct {
+                            "☑ Touch ID 验证成功后直接签名"
+                        } else {
+                            "☐ Touch ID 验证成功后直接签名"
+                        },
+                        false,
+                        move || {
+                            st.set_pref(|p| {
+                                p.ssh_signing = if direct { Manual } else { TouchIdDirect }
+                            });
+                        },
+                    )
+                }))
+                .child(label(
+                    "仅适用于已启用 Touch ID 的库。关闭后，先点允许再验证。",
+                    13.,
+                    MUTED,
+                ))
                 .child(action("复制 IdentityAgent 配置行", false, move || {
                     st.copy("    IdentityAgent ~/.upass-ssh/sign.sock")
                 })),

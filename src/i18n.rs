@@ -110,6 +110,16 @@ pub fn tr(s: &str) -> &str {
         "保管库已解锁。本次验证仅授权 SSH 签名。请核对来源、账号和主机指纹，输入主密码；已启用 Touch ID 时可留空验证。" => {
             "Your vault is unlocked. This approval is for SSH signing only. Check the source, account and host fingerprint. Enter the master password, or leave it blank to use Touch ID if enabled."
         }
+        "技术详情" => "Technical details",
+        "服务器主机指纹" => "Server host fingerprint",
+        "☑ Touch ID 验证成功后直接签名" => "☑ Sign directly with Touch ID",
+        "☐ Touch ID 验证成功后直接签名" => "☐ Sign directly with Touch ID",
+        "仅适用于已启用 Touch ID 的库。关闭后，先点允许再验证。" => {
+            "Applies to vaults with Touch ID enabled. Turn off to click Allow before verifying."
+        }
+        "核对来源与主机指纹。触碰 Touch ID 即按所选时限授权签名，也可输入主密码后按回车。" => {
+            "Check the source and host fingerprint. Touch ID approves signing for the selected duration, or enter your master password and press Return."
+        }
         "记住到锁库" => "Until vault locks",
         "仅一次" => "Just once",
         "自定义小时" => "Custom duration",

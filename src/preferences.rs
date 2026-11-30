@@ -69,7 +69,15 @@ pub struct Prefs {
     pub hotkey: crate::hotkey::Hotkey,
     #[serde(default)]
     pub ssh_agent: bool,
+    pub ssh_signing: SshSigning,
     pub ssh_public_email: String,
+}
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SshSigning {
+    #[default]
+    TouchIdDirect,
+    Manual,
 }
 /// Optional, single-token OpenSSH public-key comment. Never emit control characters.
 pub fn ssh_email(input: &str) -> Option<&str> {
@@ -217,6 +225,7 @@ mod tests {
             language: Language::English,
             hotkey: crate::hotkey::Hotkey::Off,
             ssh_public_email: "test+ssh@example.net".into(),
+            ssh_signing: SshSigning::Manual,
             ..Prefs::default()
         };
         p.save(dir).unwrap();
@@ -225,6 +234,7 @@ mod tests {
             fs::write(dir.join("preferences.json"), json).unwrap();
             let p = Prefs::load(dir);
             assert_eq!(p.auto_lock.seconds(), 300);
+            assert_eq!(p.ssh_signing, SshSigning::TouchIdDirect);
             assert_eq!(p.mode, Mode::Dark);
             assert_eq!(p.hotkey, crate::hotkey::Hotkey::DEFAULT);
         }

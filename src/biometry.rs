@@ -58,15 +58,16 @@ pub use platform::*;
 pub mod embedded {
     use super::*;
     unsafe extern "C" {
-        fn up_gate_bio_start() -> u64;
+        fn up_gate_bio_start(reason: *const std::ffi::c_char) -> u64;
         fn up_gate_bio_end(id: u64);
         fn up_gate_bio_unwrap(id: u64, blob: *const u8, len: usize, out: *mut u8) -> bool;
         fn up_gate_bio_valid(id: u64) -> bool;
     }
     pub struct Gate(pub u64);
     impl Gate {
-        pub fn start() -> Option<Self> {
-            let id = unsafe { up_gate_bio_start() };
+        pub fn start(reason: &str) -> Option<Self> {
+            let reason = std::ffi::CString::new(reason).ok()?;
+            let id = unsafe { up_gate_bio_start(reason.as_ptr()) };
             (id != 0).then_some(Self(id))
         }
         pub fn valid(&self) -> bool {

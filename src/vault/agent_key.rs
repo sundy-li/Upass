@@ -84,6 +84,21 @@ impl Session {
             Ok(())
         })
     }
+    #[cfg(target_os = "macos")]
+    pub fn signing_enrollment(&self) -> Option<Vec<u8>> {
+        let dir = self.disk.as_ref()?.path.parent()?;
+        read(&dir.join("biometric-v1.local"))
+            .ok()
+            .filter(|b| (1..=8192).contains(&b.len()))
+    }
+    #[cfg(target_os = "macos")]
+    pub fn verify_signing_touch(&self, blob: &[u8], key: &Key) -> bool {
+        self.signing_enrollment().as_deref() == Some(blob)
+            && self
+                .disk
+                .as_ref()
+                .is_some_and(|d| decode(&d.last, key).is_ok())
+    }
     pub fn authorize_agent(&self, pass: &str) -> Result<()> {
         let d = self.disk.as_ref().ok_or(AUTH)?;
         if !pass.is_empty() {

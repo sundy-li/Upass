@@ -222,12 +222,30 @@ pub struct Prompt {
     rev: u64,
     data: Vec<u8>,
     pub title: String,
+    pub auto_touch_attempted: std::cell::Cell<bool>,
     socket: RefCell<UnixStream>,
     pid: i32,
     until: Instant,
     generation: u64,
 }
 impl Prompt {
+    pub fn signing_reason(&self) -> String {
+        let source = self
+            .scope
+            .origin
+            .path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
+        if crate::preferences::english() {
+            format!("Allow {source} to sign in as {}?", self.scope.user)
+        } else {
+            format!("允许 {source} 以 {} 登录？", self.scope.user)
+        }
+    }
+    pub fn host_fingerprint(&self) -> &str {
+        &self.scope.host
+    }
     pub fn detail(&self) -> String {
         if crate::preferences::english() {
             return format!(
@@ -460,6 +478,7 @@ impl Agent {
             rev: st.rev.get_untracked(),
             title,
             data: data.to_vec(),
+            auto_touch_attempted: Default::default(),
             socket: RefCell::new(c.s.try_clone().ok()?),
             pid: c.pid,
             until: Instant::now() + TTL,
@@ -507,7 +526,7 @@ pub fn deny(st: Store, p: &Rc<Prompt>) {
         st.agent_prompt.set(None);
     }
 }
-fn current(st: Store, p: &Rc<Prompt>) -> bool {
+pub fn current(st: Store, p: &Rc<Prompt>) -> bool {
     st.agent_prompt
         .with_untracked(|s| s.as_ref().is_some_and(|q| Rc::ptr_eq(p, q)))
 }
@@ -542,6 +561,27 @@ fn remembered_signature_has_a_fixed_deadline() {
         start + Duration::from_secs(7200)
     ));
     assert!(Choice::Once.expiry(start).is_none());
+}
+pub fn approve_touch(
+    st: Store,
+    p: &Rc<Prompt>,
+    enrollment: &[u8],
+    key: &crate::biometry::Key,
+    remember: Choice,
+) {
+    if !current(st, p)
+        || st.prefs.get_untracked().ssh_signing != crate::preferences::SshSigning::TouchIdDirect
+    {
+        return;
+    }
+    if let Some(agent) = st.agent.get_untracked()
+        && st.read(|s| s.verify_signing_touch(enrollment, key))
+    {
+        agent.finish(st, p, Some(remember));
+        st.agent_prompt.set(None);
+    } else {
+        deny(st, p);
+    }
 }
 pub fn approve(st: Store, p: &Rc<Prompt>, pass: &str, remember: Choice) {
     if !current(st, p) {

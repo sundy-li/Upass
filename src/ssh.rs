@@ -302,12 +302,82 @@ pub fn agent_prompt(st: Store, p: std::rc::Rc<crate::key_agent::Prompt>) -> View
     let hours = signal("1".to_owned());
     let error = signal(String::new());
     let deny = p.clone();
+    let choice = move || match mode.get_untracked() {
+        0 => Some(Choice::Lock),
+        1 => Some(Choice::Once),
+        _ => match hours.get_untracked().trim().parse::<u16>() {
+            Ok(n @ 1..=168) => Some(Choice::Hours(n)),
+            _ => {
+                error.set("请输入 1–168 之间的整数小时。".into());
+                None
+            }
+        },
+    };
+    let gate = std::rc::Rc::new(std::cell::RefCell::new(
+        None::<crate::biometry::embedded::Gate>,
+    ));
+    let submit = {
+        let gate = gate.clone();
+        std::rc::Rc::new(move || {
+            let Some(remember) = choice() else { return };
+            gate.borrow_mut().take();
+            let v = Zeroizing::new(pass.get_untracked());
+            pass.set(String::new());
+            crate::key_agent::approve(st, &yes, &v, remember);
+        })
+    };
+    let enter = submit.clone();
+    let enrollment = (st.prefs.get_untracked().ssh_signing
+        == crate::preferences::SshSigning::TouchIdDirect)
+        .then(|| st.read(|s| s.signing_enrollment()))
+        .flatten();
+    let direct = enrollment.is_some();
+    if let Some(blob) = enrollment
+        && !p.auto_touch_attempted.replace(true)
+    {
+        let prompt = p.clone();
+        let gate = gate.clone();
+        spawn(async move {
+            // Paint the request before presenting Touch ID. This task belongs to the form.
+            timer(std::time::Duration::from_millis(250)).await;
+            if !crate::key_agent::current(st, &prompt) || !pass.with_untracked(String::is_empty) {
+                return;
+            }
+            let Some(widget) = crate::biometry::embedded::Gate::start(&prompt.signing_reason())
+            else {
+                return;
+            };
+            let id = widget.0;
+            *gate.borrow_mut() = Some(widget);
+            let result = blocking(move || {
+                crate::biometry::embedded::unwrap(id, &blob).map(|key| (blob, key))
+            })
+            .await;
+            let widget = gate.borrow_mut().take();
+            if !crate::key_agent::current(st, &prompt) || !pass.with_untracked(String::is_empty) {
+                return;
+            }
+            if let Ok(Ok((blob, key))) = result
+                && widget.as_ref().is_some_and(|w| w.valid())
+            {
+                if let Some(remember) = choice() {
+                    crate::key_agent::approve_touch(st, &prompt, &blob, &key, remember);
+                }
+            } else {
+                error.set(crate::biometry::FAILED.into());
+            }
+        });
+    }
+    let expanded = signal(false);
+    let detail = p.detail();
     card()
-        .child(title("允许 SSH 使用这把密钥签名？", 20.))
+        .child(title(p.signing_reason(), 20.))
         .child(label(p.title.clone(), 16., INK))
-        .child(label(p.detail(), 14., MUTED))
+        .child(label(format!("{}: {}", tr("服务器主机指纹"), p.host_fingerprint()), 14., MUTED))
+        .child(action("技术详情", false, move || expanded.update(|v| *v = !*v)))
+        .child(when(move || expanded.get(), move || label(detail.clone(), 13., MUTED)))
         .child(label(
-            "保管库已解锁。本次验证仅授权 SSH 签名。请核对来源、账号和主机指纹，输入主密码；已启用 Touch ID 时可留空验证。",
+            if direct { "核对来源与主机指纹。触碰 Touch ID 即按所选时限授权签名，也可输入主密码后按回车。" } else { "保管库已解锁。本次验证仅授权 SSH 签名。请核对来源、账号和主机指纹，输入主密码；已启用 Touch ID 时可留空验证。" },
             14.,
             MUTED,
         ))
@@ -336,7 +406,7 @@ pub fn agent_prompt(st: Store, p: std::rc::Rc<crate::key_agent::Prompt>) -> View
             move || named("小时（1–168）", field("小时", hours, false)),
         ))
         .child(label(move || tr(&error.get()).to_owned(), 13., ALERT))
-        .child(named("SSH 签名授权主密码", field("主密码", pass, true)))
+        .child(named("SSH 签名授权主密码", field("主密码", pass, true).on_submit(move |_: &str| enter())))
         .child(
             row()
                 .flex_wrap()
@@ -344,22 +414,7 @@ pub fn agent_prompt(st: Store, p: std::rc::Rc<crate::key_agent::Prompt>) -> View
                     pass.set(String::new());
                     crate::key_agent::deny(st, &deny)
                 }))
-                .child(action("允许签名", true, move || {
-                    let choice = match mode.get_untracked() {
-                        0 => Choice::Lock,
-                        1 => Choice::Once,
-                        _ => match hours.get_untracked().trim().parse::<u16>() {
-                            Ok(n @ 1..=168) => Choice::Hours(n),
-                            _ => {
-                                error.set("请输入 1–168 之间的整数小时。".into());
-                                return;
-                            }
-                        },
-                    };
-                    let v = Zeroizing::new(pass.get_untracked());
-                    pass.set(String::new());
-                    crate::key_agent::approve(st, &yes, &v, choice)
-                })),
+                .child(action("允许签名", true, move || submit())),
         )
 }
 #[cfg(test)]

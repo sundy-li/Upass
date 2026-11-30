@@ -53,6 +53,18 @@ fn private_export_requires_fresh_auth_and_produces_portable_encrypted_key() {
     assert!(s.encrypted_agent_key(id, master, phrase, phrase).is_err());
 }
 #[test]
+fn signing_touch_requires_current_enrollment_and_correct_vault_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Session::create(dir.path(), "temporary signing fixture").unwrap();
+    let key = &s.disk.as_ref().unwrap().key;
+    let blob = b"fixture enrollment";
+    assert!(!s.verify_signing_touch(blob, key));
+    std::fs::write(dir.path().join("biometric-v1.local"), blob).unwrap();
+    assert!(s.verify_signing_touch(blob, key));
+    assert!(!s.verify_signing_touch(blob, &Zeroizing::new([0; 32])));
+    assert!(!s.verify_signing_touch(b"previous enrollment", key));
+}
+#[test]
 fn agent_key_survives_rekey_and_encrypted_restore_not_exports() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
