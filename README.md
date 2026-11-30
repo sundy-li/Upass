@@ -1,10 +1,14 @@
 # Upass · Private vault
 
+**Free password management. Encrypted storage on your device.**
+
 [Product website & screenshots](https://upass-vault.pages.dev/) · [Preview downloads](https://github.com/sundy-li/Upass/releases) · [Security design](docs/SECURITY.md)
 
 **English** · [简体中文](README.zh-CN.md)
 
-Upass is a local password manager built in Rust with [NSH 0.5.1](https://github.com/longbridge/nsh/tree/v0.5.1). It runs natively on macOS, Windows, Android and iOS. No account, server or online password check is required. **0.4.1 is a preview**, not an official Enpass client or an independently audited release. Start with the demo and keep an independent backup of your important credentials.
+Upass stores your passwords and secure notes on your device. It works offline without an account. Each vault uses Argon2id to derive a key from your master password and AES-256-GCM to encrypt its contents. Cross-device sync is optional.
+
+Built in Rust with [NSH 0.5.1](https://github.com/longbridge/nsh/tree/v0.5.1), Upass runs natively on macOS, Windows, Android and iOS. The published **0.4.1 release is a preview**. Start with the demo and keep an independent backup of your important credentials.
 
 ![Upass demo vault in English, light appearance](docs/en-light-vault.png)
 
