@@ -57,7 +57,11 @@ fn native(registry: &mut Registry) {
 pub fn App() -> impl IntoElement {
     let st = Store::new();
     provide_context(st.prefs);
-    effect(move || set_color_scheme(st.prefs.get().appearance()));
+    effect(move || {
+        let prefs = st.prefs.get();
+        privacy::set_lock_seconds(prefs.auto_lock.seconds());
+        set_color_scheme(prefs.appearance());
+    });
     privacy::start();
     #[cfg(target_os = "macos")]
     file_menu::setup(st);
@@ -99,7 +103,9 @@ pub fn App() -> impl IntoElement {
     #[cfg(not(target_os = "macos"))]
     let quick = {
         effect(move || {
-            if lifecycle() == nsh_core::platform::Lifecycle::Background {
+            if lifecycle() == nsh_core::platform::Lifecycle::Background
+                && st.prefs.with_untracked(|p| p.auto_lock.seconds() != 0)
+            {
                 st.lock();
             }
         });

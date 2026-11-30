@@ -405,56 +405,71 @@ impl Records {
             None
         }
     }
+    #[cfg(test)]
     pub fn demo() -> Self {
+        Self::demo_localized(false)
+    }
+    pub fn demo_localized(english: bool) -> Self {
+        // Choose sample text only when creating a disposable demo, never translate stored data.
+        let sample = |zh, en| if english { en } else { zh };
         let mut s = Self::default();
         for (kind, title, user, secret, extra, tag, note, fav) in [
             (
                 Kind::Login,
-                "Arc 工作空间",
+                sample("Arc 工作空间", "Arc workspace"),
                 "studio@example.test",
                 "demo-only-short",
                 "arc.example.test",
-                "工作, 设计",
-                "设计小组的共享工作空间。此条目只用于演示。",
+                sample("工作, 设计", "Work, Design"),
+                sample(
+                    "设计小组的共享工作空间。此条目只用于演示。",
+                    "Shared workspace for the design team. Demo item only.",
+                ),
                 true,
             ),
             (
                 Kind::Login,
-                "Git 仓库",
+                sample("Git 仓库", "Git repository"),
                 "lin@example.test",
                 "Sample-only-a3D!v9Fg",
                 "git.example.test",
-                "开发",
+                sample("开发", "Development"),
                 "",
                 true,
             ),
             (
                 Kind::Note,
-                "工作室 Wi-Fi",
+                sample("工作室 Wi-Fi", "Studio Wi-Fi"),
                 "",
                 "",
                 "",
-                "工作",
-                "访客网络：Studio Guest\n演示口令：demo-studio-guest",
+                sample("工作", "Work"),
+                sample(
+                    "访客网络：Studio Guest\n演示口令：demo-studio-guest",
+                    "Guest network: Studio Guest\nDemo passphrase: demo-only",
+                ),
                 false,
             ),
             (
                 Kind::Card,
-                "旅行备用卡",
+                sample("旅行备用卡", "Travel card"),
                 "LIN",
                 "0000 0000 0000 0000",
                 "12/30",
-                "旅行",
-                "虚拟示例，不可支付。",
+                sample("旅行", "Travel"),
+                sample(
+                    "虚拟示例，不可支付。",
+                    "Fictional card; not valid for payment.",
+                ),
                 false,
             ),
             (
                 Kind::Login,
-                "邮箱",
+                sample("邮箱", "Mailbox"),
                 "lin@example.test",
                 "demo-mail",
                 "mail.example.test",
-                "个人",
+                sample("个人", "Personal"),
                 "",
                 false,
             ),

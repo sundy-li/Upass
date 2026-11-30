@@ -5,6 +5,14 @@ use std::{
     path::{Path, PathBuf},
 };
 pub const PERSONAL: &str = "私人保管库";
+/// Localize only the built-in vault identifier, not user-defined names or paths.
+pub fn display_name(name: &str) -> &str {
+    if name == PERSONAL {
+        crate::i18n::tr(PERSONAL)
+    } else {
+        name
+    }
+}
 pub fn validate(name: &str) -> Result<()> {
     #[cfg(windows)]
     if matches!(

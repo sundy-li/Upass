@@ -39,12 +39,18 @@ static _Atomic(unsigned long long) lastInput = 0;
 static unsigned long long nowSeconds(void) {
   return (unsigned long long)NSProcessInfo.processInfo.systemUptime;
 }
-// Don't show the biometric sheet just because the five-minute idle timer fired.
+static _Atomic(unsigned long long) lockSeconds = 300;
+void up_set_lock_seconds(unsigned long long seconds) { atomic_store(&lockSeconds, seconds); }
+static bool timedOut(unsigned long long now, unsigned long long last) {
+  unsigned long long limit = atomic_load(&lockSeconds);
+  return limit && now >= last && now - last >= limit;
+}
+// Don't show the biometric sheet just because the idle timer fired.
 // Returning to the app (or interacting with its lock screen) arms it again.
 static _Atomic(unsigned long long) lastForeground = 0;
 bool up_ready_for_touch_id(void) {
   unsigned long long now = nowSeconds();
-  return now < atomic_load(&lastInput) + 300 || now < atomic_load(&lastForeground) + 5;
+  return !timedOut(now, atomic_load(&lastInput)) || now < atomic_load(&lastForeground) + 5;
 }
 static void clearOwned(void) {
   if (owned >= 0 && board().changeCount == owned)
@@ -73,13 +79,13 @@ void up_privacy_start(void) {
                                        unsigned long long now = nowSeconds();
                                        unsigned long long prev =
                                            atomic_exchange(&lastInput, now);
-                                       if (now >= prev + 300)
+                                       if (timedOut(now, prev))
                                          atomic_store(&mustLock, true);
                                        return e;
                                      }];
     void (^lock)(NSNotification *) = ^(NSNotification *__unused n) {
       atomic_fetch_add(&lockGeneration, 1);
-      atomic_store(&mustLock, true);
+      if (atomic_load(&lockSeconds)) atomic_store(&mustLock, true);
       clearOwned();
     };
     NSNotificationCenter *workspace =
@@ -128,7 +134,7 @@ void up_privacy_start(void) {
 }
 bool up_should_lock(void) {
   return atomic_exchange(&mustLock, false) ||
-         (nowSeconds() >= atomic_load(&lastInput) + 300);
+         timedOut(nowSeconds(), atomic_load(&lastInput));
 }
 void up_touch(void) { lastInput = nowSeconds(); }
 bool up_copy(const unsigned char *bytes, size_t length) {
@@ -140,8 +146,7 @@ bool up_copy(const unsigned char *bytes, size_t length) {
                                            encoding:NSUTF8StringEncoding];
       if (!s)
         return;
-      if (atomic_load(&mustLock) ||
-          nowSeconds() >= atomic_load(&lastInput) + 300)
+      if (atomic_load(&mustLock) || timedOut(nowSeconds(), atomic_load(&lastInput)))
         return;
       NSPasteboard *pb = board();
       [pb prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];

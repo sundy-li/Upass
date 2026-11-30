@@ -215,6 +215,16 @@ pub struct Prompt {
 }
 impl Prompt {
     pub fn detail(&self) -> String {
+        if crate::preferences::english() {
+            return format!(
+                "Requested by: {} (PID {})\nClient: /usr/bin/ssh\nAccount: {}\nServer host key: {}\nLogin public key: {}",
+                self.scope.origin.path.display(),
+                self.scope.origin.pid,
+                self.scope.user,
+                self.scope.host,
+                fingerprint(&blob(&self.scope.pubkey))
+            );
+        }
         format!(
             "请求来源：{}（PID {}）\n客户端：/usr/bin/ssh\n账号：{}\n服务器主机密钥：{}\n登录公钥：{}",
             self.scope.origin.path.display(),

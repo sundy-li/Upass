@@ -212,9 +212,13 @@ pub struct Session {
     disk: Option<Disk>,
 }
 impl Session {
+    #[cfg(test)]
     pub fn demo() -> Self {
+        Self::demo_localized(false)
+    }
+    pub fn demo_localized(english: bool) -> Self {
         Self {
-            data: Records::demo(),
+            data: Records::demo_localized(english),
             disk: None,
         }
     }

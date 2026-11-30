@@ -130,7 +130,7 @@ pub(crate) fn tools(st: Store) -> View {
         let Some((stamp, endpoint, plan)) = pending.get() else {
             return view();
         };
-        let rows = plan.descriptions();
+        let rows = plan.descriptions(english());
         let choices = signal(vec![None::<bool>; rows.len()]);
         let mut panel = view().gap_2().child(label("Both devices changed. Independent edits will be combined. Choose one complete entry for each conflict; values stay on this device.",14.,ALERT));
         for (i, text) in rows.into_iter().enumerate() {
@@ -139,9 +139,9 @@ pub(crate) fn tools(st: Store) -> View {
                     .child(action(
                         move || {
                             if choices.with(|v| v[i] == Some(false)) {
-                                "✓ Local"
+                                tr("✓ Local")
                             } else {
-                                "Local"
+                                tr("Local")
                             }
                         },
                         false,
@@ -150,9 +150,9 @@ pub(crate) fn tools(st: Store) -> View {
                     .child(action(
                         move || {
                             if choices.with(|v| v[i] == Some(true)) {
-                                "✓ Server"
+                                tr("✓ Server")
                             } else {
-                                "Server"
+                                tr("Server")
                             }
                         },
                         false,
@@ -254,7 +254,7 @@ pub(crate) fn tools(st: Store) -> View {
             }
         });
     };
-    card().child(title("Encrypted server sync",17.)).child(label("Optional. Only encrypted vault snapshots leave this device. Use the URL and separate token from your server administrator.",14.,MUTED)).child(fields(url,token)).child(action(move||if busy.get(){"Syncing…"}else{"Sync now"},true,run)).child(review)
+    card().child(title("Encrypted server sync",17.)).child(label("Optional. Only encrypted vault snapshots leave this device. Use the URL and separate token from your server administrator.",14.,MUTED)).child(fields(url,token)).child(action(move||tr(if busy.get(){"Syncing…"}else{"Sync now"}),true,run)).child(review)
 }
 
 /// Bootstrap without a file picker on phones. Never write over an existing vault.

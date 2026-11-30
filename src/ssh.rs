@@ -335,7 +335,7 @@ pub fn agent_prompt(st: Store, p: std::rc::Rc<crate::key_agent::Prompt>) -> View
             move || mode.get() == 2,
             move || named("小时（1–168）", field("小时", hours, false)),
         ))
-        .child(label(move || error.get(), 13., ALERT))
+        .child(label(move || tr(&error.get()).to_owned(), 13., ALERT))
         .child(named("SSH 签名授权主密码", field("主密码", pass, true)))
         .child(
             row()

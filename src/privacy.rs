@@ -2,6 +2,7 @@ unsafe extern "C" {
     fn up_privacy_start();
     fn up_lock_generation() -> u64;
     fn up_touch();
+    fn up_set_lock_seconds(seconds: u64);
     fn up_should_lock() -> bool;
     fn up_ready_for_touch_id() -> bool;
     fn up_clear();
@@ -12,6 +13,9 @@ pub fn lock_generation() -> u64 {
 }
 pub fn start() {
     unsafe { up_privacy_start() }
+}
+pub fn set_lock_seconds(seconds: u64) {
+    unsafe { up_set_lock_seconds(seconds) }
 }
 pub fn touch() {
     unsafe { up_touch() }

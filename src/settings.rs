@@ -412,6 +412,32 @@ pub(crate) fn backup(st: Store) {
         }
     });
 }
+fn lock_settings(st: Store) -> View {
+    use crate::preferences::AutoLock;
+    let policy = st.prefs.get_untracked().auto_lock;
+    let minutes = signal(match policy {
+        AutoLock::Minutes(n) => n.to_string(),
+        AutoLock::UntilQuit => "5".into(),
+    });
+    let save = move || match minutes
+        .get_untracked()
+        .trim()
+        .parse::<std::num::NonZeroU32>()
+    {
+        Ok(n) => st.set_pref(|p| p.auto_lock = AutoLock::Minutes(n)),
+        Err(_) => st.say("请输入大于零的整数分钟。"),
+    };
+    let never = policy == AutoLock::UntilQuit;
+    view().gap_2().child(title("自动锁库", 15.))
+        .child(label(match policy {
+            AutoLock::UntilQuit => tr("当前：直到退出都不自动锁库").to_owned(),
+            AutoLock::Minutes(n) if english() => format!("Current timeout: {n} min"),
+            AutoLock::Minutes(n) => format!("当前时限：{n} 分钟"),
+        },14.,GREEN))
+        .child(row().flex_wrap().child(label("时限（分钟）",14.,INK)).child(field("锁库分钟数",minutes,false).w(px(110.)).on_submit(move |_: &str| save())).child(action("应用时限", false, save)))
+        .child(label("不自动锁库时，即使休眠、锁屏或切入后台，保管库也会保持解锁。仍可手动锁定；退出后须重新验证。",13.,MUTED))
+        .child(row().child(action("直到退出都不锁库",never,move || st.set_pref(|p| p.auto_lock = AutoLock::UntilQuit))))
+}
 pub fn settings(st: Store) -> impl IntoElement {
     let demo = st.read(|s| s.is_demo());
     let count = st.read(|s| s.data.entries.iter().filter(|e| !e.trashed).count());
@@ -429,7 +455,10 @@ pub fn settings(st: Store) -> impl IntoElement {
             .ok()
             .map(|p| p.join("personal.upass"));
         card()
-            .child(title(st.vault_name.get_untracked(), 19.))
+            .child(title(
+                crate::library::display_name(&st.vault_name.get_untracked()).to_owned(),
+                19.,
+            ))
             .child(
                 row()
                     .when(cfg!(target_os = "macos"), |v| {
@@ -461,13 +490,15 @@ pub fn settings(st: Store) -> impl IntoElement {
         .child(title("隐私与锁定", 17.))
         .child(label(
             if cfg!(target_os = "macos") {
-                "5 分钟未在 Upass 操作后自动锁定。休眠或锁屏也会触发锁定。锁定会丢弃未保存的草稿。"
+                "定时模式按在 Upass 内的闲置时间锁库；休眠或锁屏也会锁库。锁定会丢弃未保存的草稿。"
             } else {
-                "切入后台或解锁满 5 分钟时自动锁定。"
+                "定时模式按解锁后的时长锁库；切入后台也会锁库。"
             },
             14.,
             MUTED,
         ))
+        .child(lock_settings(st))
+        .child(label(move || tr(&st.message.get()).to_owned(), 13., ALERT))
         .child(label(
             if cfg!(target_os = "macos") {
                 "使用复制按钮时，内容 30 秒后清除，不会清除随后复制的其他内容。"

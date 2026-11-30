@@ -28,10 +28,13 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   expect(app.texts()).not.toContain("unit-dummy-value");
   await app.press("保管库设置");
   expect(app.texts()).not.toContain('启用本次配对');
+  await app.press('English');await app.waitFor('Private vault');await app.waitFor('Enable SSH Agent');
+  expect(app.texts()).not.toContain('私人保管库');
+  await app.press('简体中文');await app.waitFor('启用 SSH Agent');
   await app.keyboard.press('mod+shift+b');
   await app.waitFor('自动轮换备份');
   await app.keyboard.press('mod+shift+s');
-  await app.waitFor('Encrypted server sync');
+  await app.waitFor('加密服务器同步');
   await app.keyboard.press('mod+shift+p');
   await app.waitFor('Chrome 扩展');
   await app.press("启用本次配对");

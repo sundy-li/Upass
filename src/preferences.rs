@@ -39,9 +39,29 @@ pub enum Language {
     Chinese,
     English,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoLock {
+    Minutes(std::num::NonZeroU32),
+    UntilQuit,
+}
+impl Default for AutoLock {
+    fn default() -> Self {
+        Self::Minutes(std::num::NonZeroU32::new(5).unwrap())
+    }
+}
+impl AutoLock {
+    pub fn seconds(self) -> u64 {
+        match self {
+            Self::Minutes(n) => u64::from(n.get()) * 60,
+            Self::UntilQuit => 0,
+        }
+    }
+}
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    pub auto_lock: AutoLock,
     pub mode: Mode,
     pub light: Light,
     pub dark: Dark,
@@ -193,6 +213,7 @@ mod tests {
         let p = Prefs {
             mode: Mode::Dark,
             dark: Dark::Nord,
+            auto_lock: AutoLock::UntilQuit,
             language: Language::English,
             hotkey: crate::hotkey::Hotkey::Off,
             ssh_public_email: "test+ssh@example.net".into(),
@@ -203,6 +224,7 @@ mod tests {
         for json in [r#"{"mode":"dark"}"#, r#"{"mode":"dark","hotkey":"cmd+q"}"#] {
             fs::write(dir.join("preferences.json"), json).unwrap();
             let p = Prefs::load(dir);
+            assert_eq!(p.auto_lock.seconds(), 300);
             assert_eq!(p.mode, Mode::Dark);
             assert_eq!(p.hotkey, crate::hotkey::Hotkey::DEFAULT);
         }

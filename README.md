@@ -6,7 +6,9 @@
 
 Upass is a local password manager built in Rust with [NSH 0.5.1](https://github.com/longbridge/nsh/tree/v0.5.1). It runs natively on macOS, Windows, Android and iOS. No account, server or online password check is required. **0.4.1 is a preview**, not an official Enpass client or an independently audited release. Start with the demo and keep an independent backup of your important credentials.
 
-![Upass demo vault in light mode](docs/light-vault.png)
+![Upass demo vault in English, light appearance](docs/en-light-vault.png)
+
+[View the English dark appearance](docs/en-dark-vault.png).
 
 ## Getting started
 
@@ -40,9 +42,9 @@ The app does not store your master password or fingerprint. The OS protects acce
 
 **macOS menu bar:** **File** holds import, export, backup/recovery and receiving encrypted shares. **View** switches lists; **Items** creates, edits and duplicates entries. **Tools** opens password checks, vault sync or Chrome extension pairing. Opening a tool does not start a transfer or enable pairing. Appearance, language, shortcuts and biometric preferences remain in vault settings.
 
-**macOS:** `⌘F` searches, `⌘N` creates an entry, `⌘S` saves a draft and `⌘L` locks (discarding unsaved edits). Quick Access defaults to `⌃⌥Space`; search and select with the arrow keys. Return opens the selected item’s actions; type to filter them and press Return to execute. Escape returns to the original query, then dismisses the panel. `⌘U` and `⌘T` still copy the username and TOTP directly. It does not type into other applications. Adjust shortcuts, language and light/dark themes in settings. The app locks after five minutes of inactivity and on sleep/lock notifications. Copy buttons clear *their own* clipboard item after 30 seconds, not a newer item.
+**macOS:** `⌘F` searches, `⌘N` creates an entry, `⌘S` saves a draft and `⌘L` locks (discarding unsaved edits). Quick Access defaults to `⌃⌥Space`; search and select with the arrow keys. Return opens the selected item’s actions; type to filter them and press Return to execute. Escape returns to the original query, then dismisses the panel. `⌘U` and `⌘T` still copy the username and TOTP directly. It does not type into other applications. Adjust shortcuts, language and light/dark themes in settings. In **Settings → Privacy and locking**, timed mode defaults to five minutes of inactivity and locks on sleep or screen lock. Enter a positive whole number of minutes to change the timeout, or choose **Stay unlocked until quit** to disable automatic locking, including on sleep or screen lock. Manual lock and authentication after restarting still apply. Copy buttons clear *their own* clipboard item after 30 seconds, not a newer item.
 
-**Other platforms:** Upass locks on a background event or after five minutes unlocked. The macOS global Quick Access window, shortcut recorder and timed clipboard are not available. Phones show categories, entries and details as separate views and do not pair with the Chrome extension.
+**Other platforms:** Timed mode locks on a background event or after the selected session duration (default: five minutes). Stay unlocked until quit disables both triggers. The macOS global Quick Access window, shortcut recorder and timed clipboard are not available. Phones show categories, entries and details as separate views and do not pair with the Chrome extension.
 
 **Chrome (optional):** load the kit's `extension/` folder as an unpacked extension. Enable pairing in an unlocked real vault, and paste the session code into the extension popup, **not the website**. Grant access only to trusted HTTPS sites. Locking the app ends pairing; the extension does not submit logins for you. See the [English quick start](docs/START-HERE.en.txt).
 

@@ -32,7 +32,7 @@ fn choose(st: Store, choosing: Signal<bool>, restore: Signal<Option<PathBuf>>) -
         ));
     if let Ok(r) = &root {
         for n in crate::library::names(r) {
-            let t = n.clone();
+            let t = crate::library::display_name(&n).to_owned();
             v = v.child(action(t, false, move || select(n.clone())));
         }
     }
@@ -254,7 +254,7 @@ pub fn gate(st: Store) -> impl IntoElement {
             .child(
                 row()
                     .child(action("体验演示库", false, move || {
-                        st.begin(Session::demo())
+                        st.begin(Session::demo_localized(english()))
                     }))
                     .child(if is_restore {
                         action("返回创建", false, escape_action(move || restore.set(None)))
@@ -292,7 +292,7 @@ pub fn gate(st: Store) -> impl IntoElement {
         if let Some(d) = server_dir {
             let show = signal(false);
             f = f
-                .child(action("Restore from sync server…", false, move || {
+                .child(action("从同步服务器恢复…", false, move || {
                     show.update(|v| *v = !*v)
                 }))
                 .child(when(
@@ -469,7 +469,7 @@ pub fn gate(st: Store) -> impl IntoElement {
                 .child(
                     label(
                         if english() {
-                            format!("Current: {vault_name}")
+                            format!("Current: {}", crate::library::display_name(&vault_name))
                         } else {
                             format!("当前：{vault_name}")
                         },

@@ -177,13 +177,21 @@ impl Merge {
             label_conflict,
         }
     }
-    pub(crate) fn descriptions(&self) -> Vec<String> {
-        fn summary(e: &Option<Entry>) -> String {
+    pub(crate) fn descriptions(&self, english: bool) -> Vec<String> {
+        let summary = |e: &Option<Entry>| -> String {
             e.as_ref().map_or_else(
-                || "(deleted)".into(),
+                || {
+                    if english {
+                        "(deleted)"
+                    } else {
+                        "（已删除）"
+                    }
+                    .into()
+                },
                 |e| format!("{} · {}", e.title, e.updated),
             )
-        }
+        };
+        let loc = |en, zh| if english { en } else { zh };
         let mut rows: Vec<_> = self
             .conflicts
             .iter()
@@ -191,21 +199,21 @@ impl Merge {
                 let mut fields = Vec::new();
                 if let (Some(a), Some(b)) = (l, r) {
                     for (changed, name) in [
-                        (a.kind != b.kind, "type"),
-                        (a.title != b.title, "title"),
-                        (a.account != b.account, "account"),
-                        (a.secret != b.secret, "password"),
+                        (a.kind != b.kind, loc("type", "类型")),
+                        (a.title != b.title, loc("title", "名称")),
+                        (a.account != b.account, loc("account", "账号")),
+                        (a.secret != b.secret, loc("password", "密码")),
                         (a.otp != b.otp, "TOTP"),
-                        (a.extra != b.extra, "address"),
-                        (a.tags != b.tags, "tags"),
-                        (a.custom != b.custom, "custom fields"),
-                        (a.notes != b.notes, "notes"),
-                        (a.attachments != b.attachments, "attachments"),
-                        (a.agent_key != b.agent_key, "SSH key"),
-                        (a.history != b.history, "history"),
-                        (a.favorite != b.favorite, "favorite"),
-                        (a.archived != b.archived, "archive"),
-                        (a.trashed != b.trashed, "trash"),
+                        (a.extra != b.extra, loc("address", "地址")),
+                        (a.tags != b.tags, loc("tags", "标签")),
+                        (a.custom != b.custom, loc("custom fields", "自定义字段")),
+                        (a.notes != b.notes, loc("notes", "备注")),
+                        (a.attachments != b.attachments, loc("attachments", "附件")),
+                        (a.agent_key != b.agent_key, loc("SSH key", "SSH 密钥")),
+                        (a.history != b.history, loc("history", "历史")),
+                        (a.favorite != b.favorite, loc("favorite", "收藏")),
+                        (a.archived != b.archived, loc("archive", "归档")),
+                        (a.trashed != b.trashed, loc("trash", "回收站")),
                     ] {
                         if changed {
                             fields.push(name);
@@ -213,15 +221,17 @@ impl Merge {
                     }
                 }
                 format!(
-                    "Local: {} / Server: {}\n{}",
+                    "{}: {} / {}: {}\n{}",
+                    loc("Local", "本机"),
                     summary(l),
+                    loc("Server", "服务器"),
                     summary(r),
                     fields.join(", ")
                 )
             })
             .collect();
         if self.label_conflict.is_some() {
-            rows.push("Vault label list".into());
+            rows.push(loc("Vault label list", "保管库标签列表").into());
         }
         rows
     }

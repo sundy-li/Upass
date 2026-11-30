@@ -71,7 +71,8 @@ fn two_devices_over_https() {
     let Step::Merge(plan) = bob.reconcile(&endpoint, remote.get().unwrap()).unwrap() else {
         panic!("expected merge")
     };
-    assert!(plan.descriptions()[0].contains("password"));
+    assert!(plan.descriptions(true)[0].contains("password"));
+    assert!(plan.descriptions(false)[0].contains("密码"));
     assert!(bob.apply_merge(&endpoint, &plan, &[]).is_err());
     bob.apply_merge(&endpoint, &plan, &[true]).unwrap();
     assert_eq!(bob.data.get(id).unwrap().secret, "alpha");

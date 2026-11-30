@@ -101,7 +101,8 @@ pub fn browse(st: Store) -> impl IntoElement {
                             if demo {
                                 tr("演示库").to_owned()
                             } else {
-                                st.vault_name.get_untracked()
+                                crate::library::display_name(&st.vault_name.get_untracked())
+                                    .to_owned()
                             },
                             13.,
                             MUTED,
@@ -177,7 +178,7 @@ pub fn browse(st: Store) -> impl IntoElement {
     let vault = if demo {
         tr("演示库").to_owned()
     } else {
-        st.vault_name.get_untracked()
+        crate::library::display_name(&st.vault_name.get_untracked()).to_owned()
     };
     let rail = view()
         .w(px(180.))
@@ -566,7 +567,7 @@ pub fn browse(st: Store) -> impl IntoElement {
                         if demo {
                             tr("演示库").to_owned()
                         } else {
-                            st.vault_name.get()
+                            crate::library::display_name(&st.vault_name.get()).to_owned()
                         }
                     },
                     19.,

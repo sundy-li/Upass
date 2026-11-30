@@ -16,7 +16,7 @@
 
 **Android**：需要 JDK、Android SDK Platform 35、build-tools 35.0.0、NDK（本地使用 r27），设置 `ANDROID_HOME` 和 `ANDROID_NDK_HOME`。脚本先让 NSH 构建应用自己的 Rust `libnsh.so`，再加入生物验证权限、应用类和第二份 dex，最后对齐和签名。**不要分发中间的 NSH APK**，它不包含生物验证宿主。发行 APK 将 `--debug` 换为 `--keystore /path/to/release.keystore --key-alias YOUR_ALIAS`，通过环境变量 `NSH_KEYSTORE_PASSWORD` 提供密码（不要提交到仓库）。调试签名不是发行签名；此脚本不生成 Play Store AAB。
 
-**数据与差异**：macOS 保持已有库目录并保留 AppKit 隐私/快捷键功能。Windows 使用 `%LOCALAPPDATA%\Upass`；手机使用 NSH 提供的应用私有目录。无需转换 `.upass` 文件；迁移请使用加密备份和主密码，换设备后单独启用生物验证。非 macOS 端在后台事件或会话满 5 分钟时锁定，未启用 macOS 专有的全局快速取用、快捷键录制和限时剪贴板。手机以「分类 / 条目 / 详情」切换视图，不提供 Chrome 扩展配对。
+**数据与差异**：macOS 保持已有库目录并保留 AppKit 隐私/快捷键功能。Windows 使用 `%LOCALAPPDATA%\Upass`；手机使用 NSH 提供的应用私有目录。无需转换 `.upass` 文件；迁移请使用加密备份和主密码，换设备后单独启用生物验证。非 macOS 端默认在后台事件或会话满 5 分钟时锁定；可在解锁后的设置中自定分钟数或选择直到退出不自动锁库，未启用 macOS 专有的全局快速取用、快捷键录制和限时剪贴板。手机以「分类 / 条目 / 详情」切换视图，不提供 Chrome 扩展配对。
 
 ## 真机验收（使用临时测试库）
 

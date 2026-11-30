@@ -2,9 +2,127 @@
 use crate::preferences::english;
 pub fn tr(s: &str) -> &str {
     if !english() {
-        return s;
+        return match s {
+            "Encrypted server sync" => "加密服务器同步",
+            "Optional. Only encrypted vault snapshots leave this device. Use the URL and separate token from your server administrator." => {
+                "可选功能。只有加密的保管库快照会离开设备。请使用管理员提供的网址和独立同步令牌。"
+            }
+            "Vault HTTPS URL" => "保管库 HTTPS 地址",
+            "Sync token" => "同步令牌",
+            "Vault-scoped token" => "此保管库专用令牌",
+            "Both devices changed. Independent edits will be combined. Choose one complete entry for each conflict; values stay on this device." => {
+                "两端均有修改。互不冲突的改动将合并；每处分歧请选择一份完整条目。明文只在本机处理。"
+            }
+            "Local" => "本机",
+            "Server" => "服务器",
+            "✓ Local" => "✓ 本机",
+            "✓ Server" => "✓ 服务器",
+            "Apply merge locally" => "在本机应用合并",
+            "Cancel merge" => "取消合并",
+            "Sync now" => "立即同步",
+            "Syncing…" => "正在同步…",
+            "Restore server vault" => "恢复服务器上的保管库",
+            "Encrypted snapshot uploaded." => "加密快照已上传。",
+            "The server slot is empty." => "服务器槽位为空。",
+            "Merge saved locally. Review your vault, then sync again to publish." => {
+                "合并已保存到本机。请核对保管库，再次同步即可上传。"
+            }
+            "Choose a side for every conflict." => "请为每处分歧选择保留的版本。",
+            "Merged vault exceeds its limits." => "合并后的保管库超过容量限制。",
+            "Sync request failed. Check the HTTPS address, token and connection." => {
+                "同步请求失败，请检查 HTTPS 地址、令牌和网络连接。"
+            }
+            "Server changed during sync. Sync again to review; your edits were kept." => {
+                "同步期间服务器内容已变化。本机改动已保留，请再次同步核对。"
+            }
+            "Invalid or rolled-back sync history. No changes applied." => {
+                "同步历史无效或已回退，未应用改动。"
+            }
+            "Different vault key. Use a new slot after changing the master password." => {
+                "保管库密钥不同。更改主密码后请使用新槽位。"
+            }
+            "Vault is up to date." => "保管库已是最新版本。",
+            "No common base. Restore the server copy into a new local vault, or use a new server slot." => {
+                "没有共同版本。请将服务器副本恢复到新的本机库，或使用新的服务器槽位。"
+            }
+            "Downloaded and authenticated the new version. Previous copy backed up." => {
+                "新版本已下载并验证。旧版本已备份。"
+            }
+            _ => s,
+        };
     }
     match s {
+        "SSH Agent 未启动，请检查本机 socket 目录或其他 Upass 实例。" => {
+            "SSH Agent did not start. Check the local socket directory and other running instances of Upass."
+        }
+        "验证失败，未签名。" => "Authentication failed. Nothing was signed.",
+        "请先解锁真实库。" => "Unlock a real vault first.",
+        "此库已保存相同的密钥，请复用已有条目。" => {
+            "This key is already stored in the vault. Use the existing item."
+        }
+        "条目不可用或已有密钥。" => "The item is unavailable or already has a key.",
+        "请选择 OpenSSH 格式的 Ed25519 私钥文件，而不是 .pub、公钥证书或其他算法。" => {
+            "Choose an OpenSSH Ed25519 private key, not a .pub file, certificate or other key type."
+        }
+        "该私钥已加密。请先输入私钥文件口令，再选择文件。" => {
+            "Enter the private key passphrase before selecting the encrypted file."
+        }
+        "此私钥的加密参数不受支持。" => {
+            "Unsupported private key encryption parameters."
+        }
+        "私钥口令错误或加密格式不受支持。" => {
+            "Incorrect key passphrase or unsupported encryption format."
+        }
+        "自动锁库" => "Auto-lock",
+        "当前：直到退出都不自动锁库" => "Current: stay unlocked until quit",
+        "直到退出都不锁库" => "Stay unlocked until quit",
+        "时限（分钟）" => "Timeout (minutes)",
+        "锁库分钟数" => "Auto-lock minutes",
+        "应用时限" => "Apply timeout",
+        "请输入大于零的整数分钟。" => "Enter a positive whole number of minutes.",
+        "不自动锁库时，即使休眠、锁屏或切入后台，保管库也会保持解锁。仍可手动锁定；退出后须重新验证。" => {
+            "Until quit keeps the vault unlocked even on sleep, screen lock or backgrounding. You can still lock it manually. Reopening requires authentication."
+        }
+        "定时模式按在 Upass 内的闲置时间锁库；休眠或锁屏也会锁库。锁定会丢弃未保存的草稿。" => {
+            "Timed mode locks after inactivity in Upass, on sleep or on screen lock. Locking discards unsaved drafts."
+        }
+        "定时模式按解锁后的时长锁库；切入后台也会锁库。" => {
+            "Timed mode locks after the specified session duration or when the app enters the background."
+        }
+        "让系统 SSH 和 Git 使用保管库密钥签名。锁库会清除所有签名授权。" => {
+            "Allow SSH and Git to sign with vault keys. Locking revokes all signing permissions."
+        }
+        "关闭 SSH Agent 并撤销授权" => "Disable SSH Agent and revoke permissions",
+        "启用 SSH Agent" => "Enable SSH Agent",
+        "复制 IdentityAgent 配置行" => "Copy IdentityAgent configuration line",
+        "请在已解锁的真实库中管理密钥。" => "Unlock a real vault to manage keys.",
+        "复制 Agent 登录公钥" => "Copy agent public key",
+        "公钥已保存。" => "Public key saved.",
+        "未保存，请选择新的文件名。" => "Not saved. Choose a new filename.",
+        "生成 Agent 登录密钥（Ed25519）" => "Generate agent login key (Ed25519)",
+        "密钥已保存。" => "Key saved.",
+        "私钥已加密保存。原文件未删除。" => {
+            "Private key stored encrypted. The original file was not removed."
+        }
+        "读取密钥失败。" => "Could not read the key.",
+        "Upass 主密码" => "Upass master password",
+        "允许 SSH 使用这把密钥签名？" => "Allow SSH to sign with this key?",
+        "核对服务器主机指纹。输入库主密码；若本库已启用 Touch ID，可留空并使用系统验证。" => {
+            "Verify the server host fingerprint. Enter the vault password, or leave it blank to use Touch ID if enabled for this vault."
+        }
+        "记住到锁库" => "Until vault locks",
+        "仅一次" => "Just once",
+        "自定义小时" => "Custom duration",
+        "小时（1–168）" => "Hours (1–168)",
+        "小时" => "Hours",
+        "SSH 签名授权主密码" => "Master password for SSH signing",
+        "拒绝签名" => "Deny signing",
+        "允许签名" => "Allow signing",
+        "请输入 1–168 之间的整数小时。" => {
+            "Enter a whole number of hours from 1 to 168."
+        }
+        "验证码" => "One-time code",
+        "从同步服务器恢复…" => "Restore from sync server…",
         "连接信息" => "Connection details",
         "SSH 密钥" => "SSH Key",
         "公钥导出邮箱（本机所有保管库）" => {

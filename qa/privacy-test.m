@@ -4,6 +4,7 @@
 #import <assert.h>
 int main(void) {
   @autoreleasepool {
+    up_privacy_start();
     up_touch();
     assert(!up_should_lock());
     atomic_store(&mustLock, true);
@@ -12,7 +13,21 @@ int main(void) {
     assert(!up_should_lock());
     atomic_store(&lastInput, nowSeconds() - 301);
     assert(up_should_lock());
+    up_set_lock_seconds(1200);
+    assert(!up_should_lock());
+    up_set_lock_seconds(60);
+    assert(up_should_lock());
+    NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
     up_touch();
+    [workspace postNotificationName:NSWorkspaceWillSleepNotification object:nil];
+    assert(up_should_lock());
+    up_set_lock_seconds(0);
+    atomic_store(&lastInput, nowSeconds() - 301);
+    [workspace postNotificationName:NSWorkspaceWillSleepNotification object:nil];
+    assert(!up_should_lock());
+    assert(up_copy((const unsigned char *)"test-only", 9));
+    up_touch();
+    up_set_lock_seconds(300);
     assert(up_copy((const unsigned char *)"test-only", 9));
     assert([board().types containsObject:@"org.nspasteboard.ConcealedType"]);
     [board() clearContents];

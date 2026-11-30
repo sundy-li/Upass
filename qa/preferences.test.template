@@ -33,10 +33,15 @@ test('settings shortcut, light/dark palettes, language and restart', async () =>
   await app.type('Search names, accounts, tags', 'Arc');
   await app.keyboard.press('mod+,');
   await app.waitFor('✓ Nord');
-  await app.screenshot('docs/settings-nord.png');
+  await app.waitFor('Current timeout: 5 min');
+  await app.clear('Auto-lock minutes');await app.type('Auto-lock minutes','0');await app.press('Apply timeout');
+  await app.waitFor('Enter a positive whole number of minutes.');
+  await app.clear('Auto-lock minutes');await app.type('Auto-lock minutes','27');await app.press('Apply timeout');
+  await app.waitFor('Current timeout: 27 min');
+  await app.press('Stay unlocked until quit');await app.waitFor('Current: stay unlocked until quit');
   await app.keyboard.press('escape');
   expect(app.value('Search names, accounts, tags')).toBe('Arc');
-  await app.waitFor('Arc 工作空间');
+  await app.waitFor('Arc workspace');
   await app.press('New item');
   await app.waitFor('Save item');
   const again = await open('.', opts);
@@ -55,6 +60,9 @@ test('settings shortcut, light/dark palettes, language and restart', async () =>
   expect(again.texts()).toContain('✓ English');
   await again.keyboard.press('escape');
   await again.press('Try demo vault');
+  await again.keyboard.press('mod+,');await again.waitFor('Current: stay unlocked until quit');
+  await again.press('Apply timeout');await again.waitFor('Current timeout: 5 min');
+  await again.keyboard.press('escape');
   await again.press('Quick Access');
   expect(again.window('upass-quick').state()).not.toBeNull();
 }, 90000);
