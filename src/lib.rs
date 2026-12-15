@@ -6,7 +6,7 @@ mod entry_menu;
 #[cfg(test)]
 mod exchange_tests;
 mod extension;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(all(feature = "local-ai", target_os = "macos", target_arch = "aarch64"))]
 mod field_ai;
 #[cfg(target_os = "macos")]
 mod file_menu;

@@ -2,7 +2,7 @@
 use super::*;
 use hmac::{Hmac, Mac};
 
-const FILE: &str = "sync-pairing-v1.local";
+pub(super) const FILE: &str = "sync-pairing-v1.local";
 const DOMAIN: &[u8] = b"Upass local sync pairing v1";
 const LIMIT: u64 = 8192;
 pub(crate) const SAVE_ERROR: &str = "Could not remember this sync connection on this device.";

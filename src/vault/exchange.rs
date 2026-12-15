@@ -21,7 +21,7 @@ impl Session {
     pub fn export_share(&self, id: u64, path: &Path, pass: &str, confirm: &str) -> Result<()> {
         check_new(pass, confirm)?;
         if let Some(d) = &self.disk
-            && *derive(pass, &d.salt)? == *d.key
+            && *derive_for(pass, &d.salt, d.last.starts_with(V3))? == *d.key
         {
             return Err("请使用不同于主密码的分享口令。");
         }
@@ -82,7 +82,7 @@ impl Session {
         let mut next = self.data.clone();
         apply(&mut next)?;
         let d = self.disk.as_mut().ok_or(IO)?;
-        let after = seal(&next, &d.key, &d.salt)?;
+        let after = seal(&next, &d.key, &d.salt, d.last.starts_with(V3))?;
         if read(&d.path)? != d.last {
             return Err("保管库已变化，请重新预览导入。");
         }
@@ -231,7 +231,9 @@ impl Session {
 }
 impl Disk {
     pub(super) fn authenticate(&self, b: &[u8]) -> Result<Records> {
-        if b.len() < 52 || !(b.starts_with(MAGIC) || b.starts_with(LEGACY)) || b[8..24] != self.salt
+        if !has_vault_header(b)
+            || b.starts_with(V3) != self.last.starts_with(V3)
+            || b[8..24] != self.salt
         {
             return Err("快照与当前密钥不符。请使用原主密码恢复到独立库。");
         }

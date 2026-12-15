@@ -1,7 +1,7 @@
 use super::*;
 use crate::biometry::{self, FAILED};
 use sha2::{Digest, Sha256};
-const WRAPPER: &str = "biometric-v1.local";
+pub(super) const WRAPPER: &str = "biometric-v1.local";
 pub(super) fn id(dir: &Path, salt: &[u8; 16]) -> String {
     let mut hash = Sha256::new();
     hash.update(dir.as_os_str().as_encoded_bytes());
@@ -37,7 +37,7 @@ pub(crate) fn prefer_biometric(dir: &Path, enable: bool) -> Result<()> {
     }
 }
 fn header(bytes: &[u8]) -> Result<[u8; 16]> {
-    if bytes.len() < 52 || !(bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY)) {
+    if !has_vault_header(bytes) {
         return Err(AUTH);
     }
     Ok(bytes[8..24].try_into().unwrap())

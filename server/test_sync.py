@@ -31,6 +31,12 @@ class Server(unittest.TestCase):
         data, = app(env | extra, lambda s,h: headers.extend([int(s[:3]), dict(h)]))
         return headers[0], headers[1].get('ETag'), data
 
+    def test_v3_snapshot_boundary(self):
+        body = b'UPASS\x03\r\n' + b'x' * 104
+        self.assertEqual(self.request('PUT', body[:-1])[0], 400)
+        self.assertEqual(self.request('PUT', body)[0], 204)
+        self.assertEqual(self.request(), (200, '"1"', body))
+
     def test_scoped_auth_rotation_and_invalid_payloads(self):
         self.assertEqual(self.request(), (204,'"0"',b''))
         other, _ = provision()

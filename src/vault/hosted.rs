@@ -101,7 +101,7 @@ impl Session {
     ) -> Result<()> {
         let merged = plan.resolve(choices)?;
         let d = self.disk.as_mut().ok_or(IO)?;
-        let bytes = seal(&merged, &d.key, &d.salt)?;
+        let bytes = seal(&merged, &d.key, &d.salt, d.last.starts_with(V3))?;
         write(
             &d.path.with_file_name("server-before-merge.upass"),
             &plan.remote.bytes,

@@ -15,6 +15,8 @@ use nsh_core::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     Backups,
+    #[cfg(feature = "vault-v3")]
+    Upgrade,
     Receive,
     Sync,
     Pairing,
@@ -22,6 +24,8 @@ pub enum Tool {
 impl Tool {
     fn label(self) -> &'static str {
         match self {
+            #[cfg(feature = "vault-v3")]
+            Self::Upgrade => "升级保管库加密",
             Self::Backups => "备份与恢复",
             Self::Receive => "接收加密分享",
             Self::Sync => "保管库同步",
@@ -31,6 +35,35 @@ impl Tool {
 }
 pub fn tool_page(st: Store, tool: Tool) -> impl IntoElement {
     let body = match tool {
+        #[cfg(feature = "vault-v3")]
+        Tool::Upgrade => {
+            let password = signal(String::new());
+            let ticket = Ticket::capture(st);
+            view()
+                .gap_3()
+                .child(label(
+                    "仅限独立本地库。旧版应用无法打开 v3，主密码不变。",
+                    14.,
+                    MUTED,
+                ))
+                .child(label(
+                    "原库将在同目录保留为 before-v3.upass。升级后将锁定。",
+                    14.,
+                    MUTED,
+                ))
+                .child(named("当前主密码", field("当前主密码", password, true)))
+                .child(action("确认升级至 v3 并锁定", true, move || {
+                    let pass = zeroize::Zeroizing::new(password.get_untracked());
+                    password.set(String::new());
+                    if ticket.valid(st)
+                        && available(st, true)
+                        && st.page.get_untracked() == Page::Tool(Tool::Upgrade)
+                        && st.change(|s| s.upgrade_v3(&pass))
+                    {
+                        st.lock();
+                    }
+                }))
+        }
         Tool::Backups => view()
             .gap_3()
             .child(crate::portability::rotation(st))
@@ -220,6 +253,8 @@ pub fn setup(st: Store) {
                 [
                     list(Filter::Risk, None),
                     sep(),
+                    #[cfg(feature = "vault-v3")]
+                    tool(Tool::Upgrade, None),
                     tool(Tool::Sync, Some("mod+shift+s")),
                     tool(Tool::Pairing, Some("mod+shift+p")),
                 ],

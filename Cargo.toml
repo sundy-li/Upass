@@ -6,6 +6,11 @@ publish = false
 
 [workspace]
 
+[features]
+default = []
+local-ai = ["dep:mlx-rs", "dep:regex", "dep:futures-channel"]
+vault-v3 = []
+
 [dependencies]
 nsh-core = "=0.5.1"
 nsh-base = "=0.5.1"
@@ -35,9 +40,9 @@ nsh-platform-macos = { version = "=0.5.1", default-features = false }
 ssh-key = { version = "0.6.7", default-features = false, features = ["std", "ed25519", "encryption"] }
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
-regex = "1"
-futures-channel = "0.3"
-mlx-rs = { version = "=0.34.0", default-features = false, features = ["metal-jit", "accelerate"] }
+regex = { version = "1", optional = true }
+futures-channel = { version = "0.3", optional = true }
+mlx-rs = { optional = true, version = "=0.34.0", default-features = false, features = ["metal-jit", "accelerate"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21.1"

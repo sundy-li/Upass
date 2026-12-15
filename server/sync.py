@@ -10,7 +10,7 @@ from contextlib import closing
 
 MAX = 16 * 1024 * 1024
 KEEP = 16
-MAGIC = (b'UPASS\x01\r\n', b'UPASS\x02\r\n')
+MAGIC = (b'UPASS\x01\r\n', b'UPASS\x02\r\n', b'UPASS\x03\r\n')
 SLOT = re.compile(r'/v1/vaults/([0-9a-f]{32})\Z')
 os.umask(0o077)
 
@@ -70,7 +70,8 @@ def app(env, start):
         if not re.fullmatch('[0-9]{1,9}', length) or not 52 <= int(length) <= MAX:
             return reply('413 Content Too Large')
         body = env['wsgi.input'].read(int(length))
-        if len(body) != int(length) or not body.startswith(MAGIC):
+        if (len(body) != int(length) or not body.startswith(MAGIC)
+                or (body.startswith(MAGIC[2]) and len(body) < 112)):
             return reply('400 Bad Request')
         # Serialize writers across processes. Recheck authorization after reading the body.
         db.execute('BEGIN IMMEDIATE')
