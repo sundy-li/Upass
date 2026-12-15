@@ -1,4 +1,15 @@
 use super::*;
+
+#[test]
+fn tailnet_proxy_selection() {
+    let direct = |host| Remote::tailnet(&url::Url::parse(&format!("https://{host}:8443")).unwrap());
+    assert!(direct("mac.tail.TS.NET."));
+    assert!(direct("100.64.0.1"));
+    assert!(direct("100.127.255.255"));
+    assert!(!direct("100.128.0.1"));
+    assert!(!direct("mac.ts.net.example.org"));
+    assert!(!direct("notts.net"));
+}
 use crate::model::{Entry, Kind};
 
 #[test]
@@ -76,6 +87,7 @@ fn two_devices_over_https() {
         ureq::tls::TlsConfig::builder()
             .root_certs([cert].into())
             .build(),
+        true,
     );
     let write = |s: &mut Session, head: Head| {
         let Step::Push(rev, bytes) = s.reconcile(&endpoint, head).unwrap() else {

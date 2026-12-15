@@ -74,7 +74,7 @@ impl Remote {
             return Err(INVALID_FORMAT);
         }
         Ok(Self {
-            agent: Self::agent(ureq::tls::TlsConfig::default()),
+            agent: Self::agent(ureq::tls::TlsConfig::default(), Self::tailnet(&u)),
             endpoint: u.into(),
             token,
         })
@@ -85,8 +85,18 @@ impl Remote {
             token: self.token,
         }
     }
-    fn agent(tls: ureq::tls::TlsConfig) -> ureq::Agent {
-        ureq::Agent::config_builder()
+    fn tailnet(url: &url::Url) -> bool {
+        match url.host() {
+            Some(url::Host::Domain(name)) => name.trim_end_matches('.').ends_with(".ts.net"),
+            Some(url::Host::Ipv4(ip)) => matches!(ip.octets(), [100, 64..=127, _, _]),
+            _ => false,
+        }
+    }
+    fn agent(tls: ureq::tls::TlsConfig, direct: bool) -> ureq::Agent {
+        // Environment proxies may ignore macOS Tailscale bypass rules.
+        let builder = ureq::Agent::config_builder();
+        let builder = if direct { builder.proxy(None) } else { builder };
+        builder
             .https_only(true)
             .max_redirects(0)
             .http_status_as_error(false)
