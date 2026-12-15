@@ -42,10 +42,10 @@ def main():
         base, = (t / 'nsh').glob('*.apk')
         classes, dex, res = t/'classes', t/'dex', t/'res/mipmap-xxxhdpi'
         classes.mkdir(); dex.mkdir(); res.mkdir(parents=True)
-        run('javac', '--release', '8', '-classpath', jar, '-d', classes, NATIVE/'BioApp.java')
+        run('javac', '--release', '8', '-classpath', jar, '-d', classes, *sorted(NATIVE.glob('*.java')))
         run(tools/'d8', '--lib', jar, '--min-api', '30', '--output', dex, *sorted(classes.rglob('*.class')))
         shutil.copy(ROOT/config['icon'], res/'ic_launcher.png')
-        run(tools/'aapt2', 'compile', res/'ic_launcher.png', '-o', t)
+        run(tools/'aapt2', 'compile', res/'ic_launcher.png', NATIVE/'res/xml/autofill.xml', '-o', t)
         unsigned = t/'unsigned.apk'
         run(tools/'aapt2', 'link', '-I', jar, '-o', unsigned, '--manifest', NATIVE/'AndroidManifest.xml',
             '--min-sdk-version', '30', '--target-sdk-version', '35', '--version-code', str(config['build']),

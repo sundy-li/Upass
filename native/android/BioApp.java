@@ -21,6 +21,7 @@ import javax.crypto.spec.PSource;
 /** Installed by package-android. The Rust UI calls unwrap on a worker thread. */
 public final class BioApp extends Application implements Application.ActivityLifecycleCallbacks {
     private volatile Activity foreground;
+    public String scanPair() throws Exception { return PairCamera.scan(foreground); }
     private native void attach();
     public void onCreate() {
         super.onCreate(); System.loadLibrary("nsh"); attach(); registerActivityLifecycleCallbacks(this);

@@ -32,9 +32,10 @@ def exercise(tmp, code):
     config['content_security_policy']['extension_pages'] = config['content_security_policy']['extension_pages'].replace(endpoint, 'ws://127.0.0.1:47632')
     manifest.write_text(json.dumps(config))
     with sync_playwright() as pw:
-        browser = pw.chromium.launch_persistent_context(tmp / 'profile', channel='chromium',
+        def launch(): return pw.chromium.launch_persistent_context(tmp / 'profile', channel='chromium',
             executable_path=os.environ.get('UPASS_TEST_CHROMIUM'), headless=True,
             args=[f'--disable-extensions-except={ext}', f'--load-extension={ext}'])
+        browser = launch()
         def fixture(route):
             html = '<p>已提交</p>' if route.request.method == 'POST' else FORM
             if route.request.url.endswith('/embed'):
@@ -55,8 +56,19 @@ def exercise(tmp, code):
         # Host remains the active tab, just as it is beneath a toolbar popup.
         def click(id): ui.locator('#' + id).evaluate('(button) => button.click()')
         expect(ui.locator('#origin')).to_have_text(SITE)
+        # Model the optional-permission denial in the popup. The fixture host grant
+        # still supplies the activeTab access a real toolbar click would supply.
+        ui.evaluate('''() => {
+            globalThis.prompted = [];
+            chrome.permissions.request = async ({origins}) => { prompted.push(...origins); return false; };
+            chrome.permissions.contains = async () => false;
+        }''')
         ui.locator('#code').fill(code)
         ui.locator('#pair').evaluate('(form) => form.requestSubmit()')
+        expect(ui.locator('#status')).to_contain_text('尚未获得本站授权'); expect(ui.locator('#allowRemember')).to_be_visible()
+        assert ui.evaluate('prompted') == [SITE + '/*']
+        assert not ui.evaluate("async key => (await chrome.storage.session.get(key))[key]", 'remember:' + SITE)
+        ui.reload(wait_until='networkidle')  # Real permissions APIs again; reuse session without a code.
         expect(ui.locator('#vault')).to_be_visible()
         user, password = page.locator('input').all()
         user.fill('demo'); password.fill('fixture-only')
@@ -65,6 +77,24 @@ def exercise(tmp, code):
         click('show'); expect(ui.locator('#secret')).to_have_text('fixture-only'); click('show')
         user.fill(''); password.fill(''); click('fill'); expect(ui.locator('#status')).to_contain_text('已填充并核对')
         expect(password).to_have_value('fixture-only')
+        ui.locator('#generateNew').evaluate("b => b.closest('details').open=true")
+        password.evaluate("b => { b.autocomplete='new-password'; b.value=''; }"); click('generateNew')
+        expect(ui.locator('#status')).to_contain_text('尚未保存'); assert len(password.input_value())==24
+        click('updateNew'); expect(ui.locator('#status')).to_contain_text('已更新所选账号')
+        # Wait for a fresh completion, not the prior identical status message.
+        ui.locator('#status').evaluate("e => e.textContent=''")
+        password.fill('fixture-only'); click('updateNew'); expect(ui.locator('#status')).to_contain_text('原密码保留')
+        password.evaluate("b => b.autocomplete='current-password'")
+        # Same isolated-world function and document binding used by the OTP popup.
+        page.locator('form').evaluate("f => f.insertAdjacentHTML('beforeend','<input id=otp autocomplete=one-time-code>')")
+        def otp():
+            return ui.evaluate('''async () => { const {activeSite,fieldAction}=await import('./site.js');
+                try { const ctx=await activeSite(), probe=await fieldAction(ctx,'otp-probe');
+                return (await fieldAction(ctx,'otp-fill',{secret:'012345',until:Date.now()+20000},probe.documentId)).result;
+                } catch { return false; } }''')
+        assert otp(); expect(page.locator('#otp')).to_have_value('012345'); assert not otp()
+        page.locator('#otp').fill(''); page.locator('form').evaluate("f => f.method='get'"); assert not otp()
+        page.locator('form').evaluate("f => { f.method='post'; document.querySelector('#otp').remove(); }")
         password.fill(''); password.evaluate("el => el.addEventListener('input', () => el.value = '', {once:true})")
         click('fill'); expect(ui.locator('#status')).to_contain_text('未能确认填充')
         page.locator('form').evaluate("f => f.method='GET'")
@@ -139,13 +169,36 @@ def exercise(tmp, code):
         ui.locator('#code').fill(replacement); ui.locator('#pair').evaluate('(f) => f.requestSubmit()')
         expect(ui.locator('#vault')).to_be_visible(); expect(ui.locator('#auto')).not_to_be_checked()
         expect(ui.locator('#remember')).to_be_checked(); expect(ui.locator('#allowRemember')).to_be_hidden()
-        user.fill('default-on'); password.fill('sample-default'); page.get_by_text('登录', exact=True).click()
-        ui.wait_for_function("async () => (await chrome.storage.session.get('lastSubmit')).lastSubmit?.text.includes('已记住')")
-        ui.reload(wait_until='networkidle'); expect(ui.locator('#entries')).to_contain_text('default-on')
+        ui.close()  # The worker, not the popup, must save on the next login.
+        page.goto(SITE + '/lazy'); user.fill('default-on'); password.fill('sample-default'); page.get_by_text('登录', exact=True).click()
+        expect(page.locator('p')).to_have_text('已提交')
+        ui = browser.new_page(); ui.goto(EXT + '/popup.html'); page.bring_to_front(); ui.reload(wait_until='networkidle')
+        expect(ui.locator('#entries')).to_contain_text('default-on')
         page.goto(SITE + '/login'); click('forget'); expect(ui.locator('#pair')).to_be_visible(); page.reload(); expect(password).to_have_value('')
         ui.locator('#code').fill('A' * 43)
         ui.locator('#pair').evaluate('(form) => form.requestSubmit()')
         expect(ui.locator('#status')).to_contain_text('未连接')
+        (tmp / 'ready.enroll').touch()
+        def marker(name):
+            path = tmp / ('ready.' + name); deadline = time.monotonic() + 4
+            while not path.exists() and time.monotonic() < deadline: time.sleep(.03)
+            return path.read_text()
+        invitation = marker('invitation'); ui.locator('#code').fill(invitation)
+        ui.locator('#pair').evaluate('(f) => f.requestSubmit()'); expect(ui.locator('#vault')).to_be_visible()
+        click('auto'); expect(ui.locator('#auto')).to_be_checked()
+        # Real restart of the disposable browser/profile. Durable keys cannot be exported.
+        assert ui.evaluate('''async () => { const t=await import('./trust.js');const id=(await t.state('code')).code;
+            const g=await t.grantFor(id);return !g.key.extractable && !g.wake.extractable;}''')
+        browser.close(); browser=launch(); browser.route(SITE + '/**',fixture)
+        page=browser.pages[0];page.goto(SITE+'/login');user,password=page.locator('input').all()
+        ui=browser.new_page();ui.goto(EXT+'/popup.html');page.bring_to_front();ui.reload(wait_until='networkidle');expect(ui.locator('#auto')).to_be_checked()
+        (tmp / 'ready.lock').touch(); ui.reload(wait_until='networkidle');expect(ui.locator('#wake')).to_be_visible();expect(ui.locator('#vault')).to_be_hidden()
+        click('wake');marker('focused')
+        page.goto(SITE+'/login');user.fill('while-locked');password.fill('never-save');page.get_by_text('登录',exact=True).click()
+        ui.wait_for_function("async()=> (await chrome.storage.session.get('lastSubmit')).lastSubmit?.text.includes('已锁定')")
+        (tmp / 'ready.unlock').touch();ui.reload(wait_until='networkidle');expect(ui.locator('#vault')).to_be_visible();expect(ui.locator('#auto')).to_be_checked()
+        expect(ui.locator('#entries')).not_to_contain_text('while-locked');expect(ui.locator('#entries')).to_contain_text('default-on')
+        click('forget'); expect(ui.locator('#pair')).to_be_visible(); ui.reload(wait_until='networkidle');expect(ui.locator('#pair')).to_be_visible()
         browser.close()
 
 if __name__ == '__main__':

@@ -12,7 +12,7 @@ if [[ $ai == 1 ]]; then
   export MLX_RS_METAL_PATH="$PWD/target/upass-metal-jit" MACOSX_DEPLOYMENT_TARGET=14.0 CMAKE_OSX_DEPLOYMENT_TARGET=14.0
   mkdir -p "$MLX_RS_METAL_PATH"
 fi
-cargo build --locked --release --bin nsh-app-upass "$@"
+cargo build --locked --release -p nsh-app-upass -p upass-cli --bins "$@"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/upass-kit.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 app=dist/Upass.app
@@ -31,6 +31,12 @@ if [[ $ai == 1 ]]; then
 else
   rm -f "$app/Contents/Resources/mlx.metallib"
 fi
+install -m 755 "$builddir/release/upass" "$stage/upass"
+codesign --force --options runtime --sign - "$stage/upass"
+cli_hash=$(codesign -dv --verbose=4 "$stage/upass" 2>&1 | awk -F= '/^CDHash=/{print $2}')
+[[ $cli_hash =~ ^[0-9a-f]{40}$ ]]
+/usr/libexec/PlistBuddy -c "Delete :UpassCLIHash" "$plist" 2>/dev/null || :
+/usr/libexec/PlistBuddy -c "Add :UpassCLIHash string $cli_hash" "$plist"
 codesign --force --options runtime --sign - "$app"
 codesign --verify --strict --verbose=2 "$app"
 arch=$(uname -m)
@@ -41,7 +47,9 @@ zip="Upass-$version-macOS-$arch.zip"
 kit="$stage/Upass-$version"
 mkdir -p "$kit/extension/icons"
 ditto "$app" "$kit/Upass.app"
-for file in manifest.json popup.html popup.css popup.js background.js bridge.js site.js forms.js README.md; do
+install -m 755 "$stage/upass" "$kit/upass"
+install -m 644 docs/CLI.md "$kit/CLI.md"
+for file in manifest.json popup.html popup.css popup.js background.js bridge.js trust.js site.js forms.js README.md; do
   install -m 644 "extension/$file" "$kit/extension/$file"
 done
 for size in 16 32 48 128; do install -m 644 "extension/icons/$size.png" "$kit/extension/icons/"; done
@@ -64,7 +72,12 @@ fi
 # Provide the optional self-host kit locally without copying runtime DBs or tokens.
 mkdir -p dist/Upass-0.1.9/server dist/Upass-0.1.9/docs
 install -m 644 docs/HOSTED-OFFER.md dist/Upass-0.1.9/docs/HOSTED-OFFER.md
-for f in sync.py Dockerfile .dockerignore compose.yaml Caddyfile upass-sync.ini.example LICENSE README.md; do
+mkdir -p dist/Upass-0.1.9/{server/src,cli/src}
+rm -f dist/Upass-0.1.9/server/{sync.py,upass-sync,Cargo.lock,src/main.rs,tests/sync.rs,.dockerignore}
+for f in Cargo.toml Cargo.lock cli/Cargo.toml cli/src/{main,project,service}.rs; do
+  install -m 644 "$f" "dist/Upass-0.1.9/$f"
+done
+for f in Cargo.toml src/lib.rs src/admin.rs src/admin.html src/admin.css src/admin.js src/manage.rs src/names.rs src/db.rs src/http.rs src/schema.sql Dockerfile Dockerfile.dockerignore compose.yaml Caddyfile upass-server.ini.example LICENSE README.md; do
   install -m 644 "server/$f" "dist/Upass-0.1.9/server/$f"
 done
 codesign --verify --strict dist/Upass-0.1.9/Upass.app

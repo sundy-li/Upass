@@ -9,7 +9,9 @@ pub(crate) const SAVE_ERROR: &str = "Could not remember this sync connection on 
 pub(crate) const LOAD_ERROR: &str =
     "Could not read the saved sync connection. Enter the URL and token again.";
 
+#[derive(Clone)]
 pub(crate) struct Pairing {
+    pub automatic: bool,
     pub endpoint: String,
     pub token: Zeroizing<String>,
 }
@@ -22,11 +24,13 @@ fn local_pairing_is_authenticated_private_and_forgettable() {
     let mut alice = Session::create(a.path(), pass).unwrap();
     let bob = Session::create(b.path(), pass).unwrap();
     let pair = Pairing {
+        automatic: true,
         endpoint: "https://example.test/v1/vaults/00000000000000000000000000000000".into(),
         token: Zeroizing::new("ab".repeat(32)),
     };
     let snapshot = read(&a.path().join("personal.upass")).unwrap();
     alice.save_pairing(&pair).unwrap();
+    assert!(alice.load_pairing().unwrap().unwrap().automatic);
     assert_eq!(snapshot, read(&a.path().join("personal.upass")).unwrap());
     let path = a.path().join(FILE);
     let mut sealed = read(&path).unwrap();
@@ -60,7 +64,8 @@ impl Session {
     pub(crate) fn save_pairing(&self, p: &Pairing) -> Result<()> {
         let d = self.disk.as_ref().ok_or(SAVE_ERROR)?;
         let plain = Zeroizing::new(
-            serde_json::to_vec(&(&p.endpoint, p.token.as_str())).map_err(|_| SAVE_ERROR)?,
+            serde_json::to_vec(&(&p.endpoint, p.token.as_str(), p.automatic))
+                .map_err(|_| SAVE_ERROR)?,
         );
         if plain.len() + 28 > LIMIT as usize {
             return Err(SAVE_ERROR);
@@ -95,9 +100,15 @@ impl Session {
                 .decrypt(Nonce::from_slice(&bytes[..12]), &bytes[12..])
                 .map_err(|_| LOAD_ERROR)?,
         );
-        let (endpoint, token) = serde_json::from_slice(&plain).map_err(|_| LOAD_ERROR)?;
+        // Existing pairings predate automatic sync. Never opt a device in on upgrade.
+        let (endpoint, token, automatic) = serde_json::from_slice(&plain)
+            .or_else(|_| {
+                serde_json::from_slice::<(String, String)>(&plain).map(|(e, t)| (e, t, false))
+            })
+            .map_err(|_| LOAD_ERROR)?;
         Ok(Some(Pairing {
             endpoint,
+            automatic,
             token: Zeroizing::new(token),
         }))
     }

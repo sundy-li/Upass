@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Upass · 服务器管理</title
+  ><link rel="stylesheet" href="/admin.css" />
+  <script defer src="/admin.js"></script>
+  <body>
+    <main>
+      <header>
+        <strong><b>U</b> Upass <span>Server</span></strong>
+        <div id="tools" hidden>
+          <button id="refresh">刷新</button> <button id="exit">退出</button>
+        </div>
+      </header>
+      <form id="login">
+        <small>本机管理 · LOCAL ADMIN</small>
+        <h1>连接管理台</h1>
+        <p>
+          在服务器终端运行以下命令，输入两分钟内有效的一次性登录码。无需保管库主密码。
+        </p>
+        <pre>upass server web --no-open</pre>
+        <label
+          >一次性登录码<input
+            id="code"
+            required
+            autocomplete="off"
+            type="password"
+            minlength="20"
+            maxlength="20"
+            autofocus /></label
+        ><button class="primary">登录管理台</button>
+      </form>
+      <p id="notice" role="status"></p>
+      <section id="home" hidden>
+        <small id="health"></small>
+        <h1>服务器概览</h1>
+        <p id="origin"></p>
+        <div id="stats"></div>
+        <nav>
+          <a href="#vaults">保管库</a><a href="#devices">设备管理</a
+          ><a href="#grants">服务授权</a>
+        </nav>
+        <h2 id="vaults">保管库</h2>
+        <div id="slots"></div>
+        <h2 id="devices">设备管理</h2>
+        <p>仅列出独立授权。共用所有者令牌的设备无法单独区分。</p>
+        <div id="members"></div>
+        <h2 id="grants">服务授权</h2>
+        <div id="inventory"></div>
+        <footer>仅管理同步元数据 · 登录 15 分钟后失效</footer>
+      </section>
+    </main>
+    <dialog aria-labelledby="title">
+      <h1 id="title"></h1>
+      <form id="editor">
+        <div id="content"></div>
+        <p id="error" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="cancel" autofocus>取消</button
+          ><button id="submit" class="primary">确认</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

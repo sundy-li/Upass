@@ -91,27 +91,42 @@ fn choose(
 #[derive(Debug, PartialEq, Eq)]
 enum AutoUnlock {
     Wait,
+    SensorUnavailable,
     Skip,
     Prompt,
 }
 #[cfg(target_os = "macos")]
-fn auto_unlock(active: bool, recently_used: bool, already_attempted: bool) -> AutoUnlock {
-    if already_attempted {
+fn auto_unlock(
+    active: bool,
+    recently_used: bool,
+    already_attempted: bool,
+    entering_password: bool,
+    sensor_available: impl FnOnce() -> bool,
+) -> AutoUnlock {
+    if already_attempted || entering_password {
         AutoUnlock::Skip
-    } else if active && recently_used {
-        AutoUnlock::Prompt
-    } else {
+    } else if !active || !recently_used {
         AutoUnlock::Wait
+    } else if !sensor_available() {
+        AutoUnlock::SensorUnavailable
+    } else {
+        AutoUnlock::Prompt
     }
 }
 #[cfg(all(test, target_os = "macos"))]
 #[test]
 fn auto_touch_id_waits_for_foreground_and_does_not_repeat_or_interrupt_password() {
     use AutoUnlock::*;
-    assert_eq!(auto_unlock(false, true, false), Wait);
-    assert_eq!(auto_unlock(true, false, false), Wait);
-    assert_eq!(auto_unlock(true, true, false), Prompt);
-    assert_eq!(auto_unlock(true, true, true), Skip);
+    let no_probe = || panic!("don't probe before the foreground is ready or after cancellation");
+    assert_eq!(auto_unlock(false, true, false, false, no_probe), Wait);
+    assert_eq!(auto_unlock(true, false, false, false, no_probe), Wait);
+    assert_eq!(auto_unlock(true, true, true, false, no_probe), Skip);
+    assert_eq!(auto_unlock(true, true, false, true, no_probe), Skip);
+    assert_eq!(
+        auto_unlock(true, true, false, false, || false),
+        SensorUnavailable
+    );
+    assert_eq!(auto_unlock(true, true, false, false, || true), Prompt);
 }
 pub fn gate(st: Store) -> impl IntoElement {
     let choosing = st.choosing_vault;
@@ -169,13 +184,14 @@ pub fn gate(st: Store) -> impl IntoElement {
         let bio_dir = dir
             .as_ref()
             .ok()
-            // A transient Android sensor lockout/background transition must not remove the
-            // enrolled vault's retry button for the lifetime of this lock screen.
+            // On Mac and Android capability can be temporarily false as the lock screen
+            // mounts. Enrollment determines the UI; check availability at request time.
             .filter(|d| {
                 exists
                     && !is_restore
                     && vault::enrolled(d)
-                    && (cfg!(target_os = "android") || crate::biometry::available())
+                    && (cfg!(any(target_os = "macos", target_os = "android"))
+                        || crate::biometry::available())
             })
             .cloned();
         #[cfg(target_os = "android")]
@@ -367,16 +383,27 @@ pub fn gate(st: Store) -> impl IntoElement {
                         view().into_element()
                     }),
             );
-        f = f.child(action("从同步服务器恢复…", false, move || {
-            server.set(true)
-        }));
+        f = f.child(action(
+            if cfg!(target_os = "android") {
+                "扫码配对或从同步服务器恢复…"
+            } else {
+                "从同步服务器恢复…"
+            },
+            false,
+            move || server.set(true),
+        ));
         if let Some(path) = bio_dir {
             #[cfg(target_os = "android")]
             let pref_path = path.clone();
             let busy = signal(false);
             let name = vault_name.clone();
-            let start = std::rc::Rc::new(move || {
-                if busy.get_untracked() {
+            let start = std::rc::Rc::new(move |_manual: bool| {
+                if busy.get_untracked() || unlocking.get_untracked() {
+                    return;
+                }
+                #[cfg(target_os = "macos")]
+                if _manual && !crate::biometry::available() {
+                    err.set("触控 ID 暂不可用，请稍后重试或输入主密码。".into());
                     return;
                 }
                 #[cfg(target_os = "android")]
@@ -389,7 +416,7 @@ pub fn gate(st: Store) -> impl IntoElement {
                 let path = path.clone();
                 let name = name.clone();
                 let epoch = st.epoch.get_untracked();
-                #[cfg(any(target_os = "macos", target_os = "android"))]
+                #[cfg(target_os = "android")]
                 st.bio_attempt.set(Some((epoch, name.clone())));
                 #[cfg(target_os = "macos")]
                 let generation = crate::privacy::lock_generation();
@@ -400,8 +427,19 @@ pub fn gate(st: Store) -> impl IntoElement {
                     "解锁 Upass 保管库"
                 }) else {
                     busy.set(false);
+                    if _manual {
+                        err.set("请将 Upass 解锁窗口切到前台，再试一次。".into());
+                    }
                     return;
                 };
+                // App activation can precede the key window. Do not consume the
+                // foreground attempt until AppKit actually attached the Touch ID view.
+                #[cfg(target_os = "macos")]
+                st.bio_attempt.set(Some((
+                    epoch,
+                    name.clone(),
+                    crate::privacy::window_presentation(),
+                )));
                 spawn(async move {
                     #[cfg(target_os = "macos")]
                     let result = {
@@ -425,12 +463,16 @@ pub fn gate(st: Store) -> impl IntoElement {
                         || st.session.with_untracked(Option::is_some)
                         || choosing.get_untracked()
                         || restore.get_untracked().is_some()
+                        || server.get_untracked()
                         || lifecycle() == nsh_core::platform::Lifecycle::Background
                     {
                         return;
                     }
                     #[cfg(target_os = "macos")]
-                    if generation != crate::privacy::lock_generation() || !widget.valid() {
+                    if generation != crate::privacy::lock_generation()
+                        || !widget.valid()
+                        || unlocking.get_untracked()
+                    {
                         return;
                     }
                     #[cfg(any(target_os = "macos", target_os = "android"))]
@@ -455,25 +497,29 @@ pub fn gate(st: Store) -> impl IntoElement {
                             || st.page.get_untracked() != crate::state::Page::Browse
                             || choosing.get_untracked()
                             || restore.get_untracked().is_some()
+                            || server.get_untracked()
                             || st.session.with_untracked(Option::is_some)
                         {
                             break;
                         }
+                        let presentation = crate::privacy::window_presentation();
                         match auto_unlock(
                             lifecycle() == nsh_core::platform::Lifecycle::Active,
                             crate::privacy::ready_for_touch_id(),
-                            st.bio_attempt
-                                .with_untracked(|last| last.as_ref() == Some(&ticket)),
+                            st.bio_attempt.with_untracked(|last| {
+                                last.as_ref().is_some_and(|(e, n, p)| {
+                                    *e == ticket.0 && n == &ticket.1 && *p == presentation
+                                })
+                            }),
+                            unlocking.get_untracked() || !pass.with_untracked(String::is_empty),
+                            crate::biometry::available,
                         ) {
                             AutoUnlock::Wait => continue,
-                            AutoUnlock::Skip => {
-                                st.bio_attempt.set(Some(ticket));
-                                break;
+                            AutoUnlock::SensorUnavailable => {
+                                timer(std::time::Duration::from_secs(2)).await
                             }
-                            AutoUnlock::Prompt => {
-                                start();
-                                break;
-                            }
+                            AutoUnlock::Skip => timer(std::time::Duration::from_millis(600)).await,
+                            AutoUnlock::Prompt => start(false),
                         }
                     }
                 });
@@ -500,7 +546,7 @@ pub fn gate(st: Store) -> impl IntoElement {
                     {
                         return;
                     }
-                    start();
+                    start(false);
                 });
                 let name = vault_name.clone();
                 f = f
@@ -536,7 +582,9 @@ pub fn gate(st: Store) -> impl IntoElement {
                         MUTED,
                     ));
             }
-            f = f.child(action("使用生物验证解锁", false, move || start()));
+            f = f.child(action("使用生物验证解锁", false, move || {
+                start(true)
+            }));
         }
         f.child(
             row()

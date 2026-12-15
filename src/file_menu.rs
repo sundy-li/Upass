@@ -20,6 +20,7 @@ pub enum Tool {
     Receive,
     Sync,
     Pairing,
+    Devices,
 }
 impl Tool {
     fn label(self) -> &'static str {
@@ -30,6 +31,7 @@ impl Tool {
             Self::Receive => "接收加密分享",
             Self::Sync => "保管库同步",
             Self::Pairing => "扩展配对",
+            Self::Devices => "连接与管理设备",
         }
     }
 }
@@ -74,6 +76,7 @@ pub fn tool_page(st: Store, tool: Tool) -> impl IntoElement {
             .child(crate::hosted_sync::tools(st))
             .child(transfer::folder_sync(st)),
         Tool::Pairing => crate::settings::extension_settings(st),
+        Tool::Devices => crate::hosted_sync::pair::devices(st),
     };
     let back = escape_action(move || {
         st.say("");
@@ -256,7 +259,17 @@ pub fn setup(st: Store) {
                     #[cfg(feature = "vault-v3")]
                     tool(Tool::Upgrade, None),
                     tool(Tool::Sync, Some("mod+shift+s")),
+                    tool(Tool::Devices, None),
                     tool(Tool::Pairing, Some("mod+shift+p")),
+                    item(tr("授权命令行请求…"), None, real, move || {
+                        navigate(st, true, move || crate::cli_access::authorize(st))
+                    }),
+                    item(
+                        tr("撤销本机 API 代理授权"),
+                        None,
+                        real && st.proxy.with(Option::is_some),
+                        move || st.proxy.set(None),
+                    ),
                 ],
             ),
             Item::submenu(

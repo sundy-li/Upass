@@ -208,6 +208,32 @@ fn random_password_policy() {
     }
 }
 #[test]
+fn pinyin_search_matches_bank_initials_and_full_readings() {
+    let mut e = Entry::default();
+    e.title = "中国建设银行".into();
+    for q in [
+        "jsyh",
+        " JSYH ",
+        "jiansheyinhang",
+        "yinhang",
+        "建设银行",
+        "zgjsyh",
+    ] {
+        assert!(e.matches(q), "{q}");
+    }
+    assert!(!e.matches("jsyhz"));
+    e.title = "重庆123".into();
+    e.tags = "支付宝".into();
+    e.account = "张三".into();
+    e.secret = "建设银行".into();
+    e.notes = "工商银行".into();
+    for q in ["cq123", "chongqing", "zfb", "zhangsan"] {
+        assert!(e.matches(q), "{q}");
+    }
+    assert!(!e.matches("jsyh"));
+    assert!(!e.matches("gsyh"));
+}
+#[test]
 fn search_excludes_secrets_and_risk_excludes_trash() {
     let mut r = Records::default();
     let a = sample();

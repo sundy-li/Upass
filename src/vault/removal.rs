@@ -62,6 +62,7 @@ impl Removal {
                 || matches!(
                     name,
                     "sync-pairing-v1.local"
+                        | "browser-trust-v1.local"
                         | "prefer-biometric.local"
                         | "ssh-trust-v1.local"
                         | "backup-location.json"

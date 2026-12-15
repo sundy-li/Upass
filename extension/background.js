@@ -1,3 +1,4 @@
+import {state as pairingState} from './trust.js';
 import {request} from './bridge.js';
 import {site, fieldAction, embeddedFrames, providerKey, watchProvider} from './site.js';
 
@@ -13,9 +14,15 @@ function onReady(tab) {
 chrome.tabs.onUpdated.addListener((_id, change, tab) => { if (change.status === 'complete') onReady(tab); });
 chrome.tabs.onActivated.addListener(({tabId}) => { chrome.tabs.get(tabId).then(onReady).catch(() => {}); });
 
+// Returning from desktop unlock does not necessarily activate a different tab.
+chrome.windows.onFocusChanged.addListener(id => {
+  if (id !== chrome.windows.WINDOW_ID_NONE)
+    chrome.tabs.query({active:true,windowId:id}).then(([t])=>{if(t) onReady(t);}).catch(()=>{});
+});
+
 async function installSave(ctx) {
   const flag = `remember:${ctx.origin}`;
-  const state = await chrome.storage.session.get(['code', flag]);
+  const state = await pairingState(['code', flag]);
   if (!state.code) return;
   if (state[flag]) await fieldAction(ctx, 'watch', {token:state[flag]});
   const keys = Object.keys(await chrome.storage.session.get(null));
@@ -26,7 +33,7 @@ async function installSave(ctx) {
 
 async function attachFrame(ctx, frame) {
   const key = providerKey(ctx.origin, site(frame.url));
-  const state = await chrome.storage.session.get(['code', key]);
+  const state = await pairingState(['code', key]);
   if (state.code && state[key]) await watchProvider(ctx, frame, state[key]);
 }
 // Embedded identity providers can mount or navigate after the outer page is ready.
@@ -61,7 +68,7 @@ async function remember(message, sender) {
   const owner = sender.frameId === 0 ? origin : site(sender.tab.url);
   if (!owner) return;
   const flag = sender.frameId === 0 ? `remember:${origin}` : providerKey(owner, origin);
-  const state = await chrome.storage.session.get(['code', key, flag]);
+  const state = await pairingState(['code', key, flag]);
   if (!state.code || sender.origin !== origin) return;
   if (message.type === 'remember-site') {
     if (state[flag] !== message.token) return;
@@ -78,7 +85,7 @@ async function remember(message, sender) {
     await request(state.code, {op:'save', origin, account:message.account, secret:message.secret});
     text = '提交时已记住此站点的登录信息。';
   } catch (err) { text = `未保存：${err.message}`; }
-  if ((await chrome.storage.session.get('code')).code === state.code) {
+  if ((await pairingState('code')).code === state.code) {
     if (sender.frameId !== 0) text += ` 登录来源：${origin}`;
     await chrome.storage.session.set({lastSubmit:{origin, owner, text, at:Date.now()}});
     await chrome.action.setBadgeText({tabId:sender.tab.id, text:text.startsWith('未保存') ? '!' : '✓'});
@@ -87,16 +94,17 @@ async function remember(message, sender) {
 
 async function autoFill(ctx) {
   const flag = `auto:${ctx.origin}`;
-  const state = await chrome.storage.session.get(['code', flag]);
+  const state = await pairingState(['code', flag]);
   if (!state.code || state[flag] !== state.code) return;
   const frame = await fieldAction(ctx, 'wait');
-  const live = await chrome.storage.session.get(['code', flag]);
+  const live = await pairingState(['code', flag]);
   if (live.code !== state.code || live[flag] !== state.code) return;
   const call = body => request(state.code, {...body, origin:ctx.origin});
   const {entries} = await call({op:'list'});
   if (entries.length !== 1) return;
   const credential = await call({op:'get', id:entries[0].id});
-  const current = await chrome.storage.session.get(['code', flag]);
-  if (current.code !== state.code || current[flag] !== state.code) return;
+  const current = await pairingState(['code', flag]);
+  if (current.code !== state.code || current[flag] !== state.code ||
+      !await chrome.permissions.contains({origins:[`https://${new URL(ctx.origin).hostname}/*`]})) return;
   await fieldAction(ctx, 'fill', credential, frame.documentId);
 }

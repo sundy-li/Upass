@@ -1,0 +1,15 @@
+**
+!Cargo.toml
+!Cargo.lock
+!cli/
+!cli/Cargo.toml
+!cli/src/
+!cli/src/*.rs
+!server/
+!server/Cargo.toml
+!server/src/
+!server/src/*.rs
+!server/src/schema.sql
+!server/src/admin.html
+!server/src/admin.css
+!server/src/admin.js

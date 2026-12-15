@@ -11,7 +11,7 @@ from wsgiref.simple_server import make_server, WSGIRequestHandler
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'server'))
-from sync import app, provision
+from rust_sync import app, provision
 
 
 class Quiet(WSGIRequestHandler):
@@ -38,6 +38,7 @@ with tempfile.TemporaryDirectory() as directory:
         env = os.environ | {'UPASS_TEST_URL':f'https://127.0.0.1:{server.server_port}/v1/vaults/{slot}', 'UPASS_TEST_CA':str(tmp/'ca.pem'), 'UPASS_TEST_TOKEN':token, 'NO_PROXY':'127.0.0.1'}
         try:
             subprocess.run(['cargo','test','--locked','--release','--lib','hosted_sync::tests::two_devices_over_https','--','--ignored','--exact'],cwd=ROOT,env=env,check=True)
+            subprocess.run(['cargo','test','--locked','--release','-p','upass-cli','service::tests::scoped_tls','--','--ignored','--exact'],cwd=ROOT,env=env,check=True)
         finally:
             server.shutdown()
     with sqlite3.connect(os.environ['UPASS_DB']) as db:
