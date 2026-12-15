@@ -48,6 +48,8 @@ static bool timedOut(unsigned long long now, unsigned long long last) {
 // Don't show the biometric sheet just because the idle timer fired.
 // Returning to the app (or interacting with its lock screen) arms it again.
 static _Atomic(unsigned long long) lastForeground = 0;
+static _Atomic(unsigned long long) windowPresentation = 0;
+unsigned long long up_window_presentation(void) { return atomic_load(&windowPresentation); }
 bool up_ready_for_touch_id(void) {
   unsigned long long now = nowSeconds();
   return !timedOut(now, atomic_load(&lastInput)) || now < atomic_load(&lastForeground) + 5;
@@ -126,6 +128,8 @@ void up_privacy_start(void) {
                 usingBlock:^(NSNotification *n) {
                   NSWindow *w = n.object;
                   if ([w.title isEqualToString:@"Upass"]) {
+                    atomic_fetch_add(&windowPresentation, 1);
+                    atomic_store(&lastForeground, nowSeconds());
                     w.contentMinSize = NSMakeSize(890, 570);
                     [w setRestorable:NO];
                   }

@@ -1,5 +1,9 @@
+#[cfg(any(target_os = "android", test))]
+mod android_fill;
 mod biometry;
 mod browser;
+#[cfg(target_os = "macos")]
+pub mod cli_access;
 mod editor;
 mod enpass_tags;
 mod entry_menu;
@@ -19,6 +23,9 @@ mod import_tests;
 #[cfg(target_os = "macos")]
 mod key_agent;
 mod library;
+#[cfg(target_os = "macos")]
+#[path = "../server/src/names.rs"]
+mod local_names;
 mod migration;
 mod model;
 mod onepux;
@@ -70,20 +77,25 @@ pub fn App() -> impl IntoElement {
             st.lock();
         }
     });
+    let main_window = nsh_core::element::desktop::current_window();
     set_interval(Duration::from_millis(150), move || {
         if st.bridge.with_untracked(Option::is_some) {
-            if privacy::expired() {
+            if st.session.with_untracked(Option::is_some) && privacy::expired() {
                 st.lock();
             } else {
                 st.bridge.with_untracked(|b| {
                     if let Some(b) = b {
-                        b.poll(st);
+                        b.poll(st, || {
+                            main_window.show();
+                            main_window.focus();
+                        });
                     }
                 });
             }
         }
     });
     set_interval(Duration::from_secs(60), move || {
+        hosted_sync::automatic_tick(st);
         if let Some(Err(m)) = st.read(|s| Some(s.rotate_backups())) {
             st.say(m);
         }

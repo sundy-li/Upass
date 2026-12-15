@@ -8,6 +8,6 @@ Optional local AI entry (Apple Silicon): choose New item → Local AI entry → 
 
 3. Optional: in Chrome 123 or later, open chrome://extensions, enable Developer mode, choose Load unpacked and select the extension folder next to this file. Pin Upass to the toolbar. Do not move the folder while the extension is in use.
 
-4. Enable session pairing in the unlocked vault's Chrome extension settings. Visit a trusted HTTPS login page and paste the pairing code into the extension popup, never into the page. Enter the master password only in Upass. Save or fill a login from the popup; autofill is opt-in per site. Multiple matches require a choice, and the extension never submits the login. Locking Upass ends pairing.
+4. In the unlocked vault's Chrome extension settings, choose session pairing or the option to trust this browser. Visit a trusted HTTPS login page and paste the pairing code into the extension popup, never into the page. Enter the master password only in Upass. Save or fill a login from the popup; autofill is opt-in per site. Multiple matches require a choice, and the extension never submits the login. Locking blocks extension access. A trusted browser reconnects after you unlock the same vault; revoke trust in the desktop pairing panel.
 
 Use test accounts first and keep an independent encrypted backup. This Apple Silicon preview is ad-hoc signed, not notarized and not independently audited. Do not disable Gatekeeper or browser security settings.

@@ -44,6 +44,10 @@ struct Job {
 pub struct Bridge {
     listener: TcpListener,
     key: Zeroizing<[u8; 32]>,
+    trusted: bool,
+    enrolling: bool,
+    enrolled: std::cell::OnceCell<Zeroizing<[u8; 32]>>,
+    locked: bool,
     workers: Arc<()>, // Count IO workers; they never receive keys or plaintext.
     tx: mpsc::Sender<Job>,
     rx: mpsc::Receiver<Job>,
@@ -56,6 +60,10 @@ impl Bridge {
         let mut key = Zeroizing::new([0; 32]);
         OsRng.fill_bytes(key.as_mut());
         Ok(Self {
+            trusted: false,
+            enrolling: false,
+            enrolled: Default::default(),
+            locked: false,
             listener,
             tx,
             rx,
@@ -63,15 +71,95 @@ impl Bridge {
             workers: Arc::new(()),
         })
     }
-    pub fn code(&self) -> Zeroizing<String> {
-        Zeroizing::new(BASE64URL_NOPAD.encode(self.key.as_slice()))
+    pub(crate) fn trust(mut self, key: Zeroizing<[u8; 32]>) -> Self {
+        self.key = key;
+        self.trusted = true;
+        self
     }
-    pub fn poll(&self, st: Store) {
+    pub(crate) fn enrollment(mut self) -> Self {
+        self.enrolling = true;
+        self
+    }
+    pub(crate) fn is_trusted(&self) -> bool {
+        self.trusted || self.enrolled.get().is_some()
+    }
+    fn active_key(&self) -> &[u8; 32] {
+        self.enrolled.get().unwrap_or(&self.key)
+    }
+    // New queues isolate outstanding pre-lock work. Keep only a domain-separated
+    // wake key, never the unlocked bridge key or a Session reference.
+    pub(crate) fn park(&self) -> Option<Self> {
+        use sha2::{Digest, Sha256};
+        if !self.is_trusted() || self.locked {
+            return None;
+        }
+        let key = Sha256::new()
+            .chain_update(b"Upass browser wake v1\0")
+            .chain_update(self.active_key())
+            .finalize()
+            .into();
+        let (tx, rx) = mpsc::channel();
+        Some(Self {
+            listener: self.listener.try_clone().ok()?,
+            key: Zeroizing::new(key),
+            trusted: true,
+            enrolling: false,
+            enrolled: Default::default(),
+            locked: true,
+            workers: Arc::new(()),
+            tx,
+            rx,
+        })
+    }
+    pub fn code(&self) -> Zeroizing<String> {
+        assert!(!self.is_trusted());
+        Zeroizing::new(format!(
+            "{}{}",
+            if self.enrolling { "T1." } else { "" },
+            BASE64URL_NOPAD.encode(self.key.as_slice())
+        ))
+    }
+    fn handle_session(&self, session: &mut Session, call: Call) -> Result<Value> {
+        if self.locked {
+            return Err("保管库已锁定。");
+        }
+        if self.enrolling && self.enrolled.get().is_none() {
+            if !matches!(call.operation, Op::Enroll) {
+                return Err("请使用新版扩展完成信任配对。");
+            }
+            let key = session.enroll_browser()?;
+            let ticket = BASE64URL_NOPAD.encode(key.as_slice());
+            self.enrolled.set(key).map_err(|_| "配对已完成。")?;
+            return Ok(json!({"ticket":ticket}));
+        }
+        dispatch(session, call)
+    }
+    pub fn poll(&self, st: Store, focus: impl FnOnce()) {
         self.service(|call| {
+            if self.locked {
+                if matches!(call.operation, Op::Focus) && st.session.with_untracked(Option::is_none)
+                {
+                    focus();
+                }
+                return Ok(json!({"locked":true}));
+            }
             st.session.with_untracked(|s| {
                 let session = s.as_ref().ok_or("保管库已锁定。")?;
-                let write = matches!(call.operation, Op::Save { .. });
-                let answer = dispatch(&mut session.borrow_mut(), call)?;
+                let write = matches!(call.operation, Op::Save { .. } | Op::Update { .. });
+                if matches!(call.operation, Op::Update { .. })
+                    && st.inspector.get_untracked() != crate::state::Inspector::Detail
+                {
+                    return Err("请先完成桌面端的编辑。");
+                }
+                let enroll = matches!(call.operation, Op::Enroll);
+                let answer = self.handle_session(&mut session.borrow_mut(), call)?;
+                #[cfg(target_os = "macos")]
+                if enroll || write {
+                    st.proxy.set(None);
+                }
+                if enroll {
+                    st.rev.update(|r| *r += 1);
+                }
                 if write {
                     #[cfg(target_os = "macos")]
                     let previous = st.rev.get_untracked();
@@ -94,22 +182,23 @@ impl Bridge {
         if Arc::strong_count(&self.workers) <= 4
             && let Ok((stream, _)) = self.listener.accept()
         {
+            let locked = self.locked;
             let (worker, tx) = (self.workers.clone(), self.tx.clone());
             std::thread::spawn(move || {
-                let _ = exchange(stream, tx);
+                let _ = exchange(stream, tx, locked);
                 drop(worker);
             });
         }
         if let Ok(job) = self.rx.try_recv()
             && Instant::now() < job.expires
             && let Some(packet) =
-                authenticated_reply(self.key.as_slice(), &job.challenge, &job.packet, handle)
+                authenticated_reply(self.active_key(), &job.challenge, &job.packet, handle)
         {
             let _ = job.reply.send(packet);
         }
     }
 }
-fn exchange(stream: TcpStream, queue: mpsc::Sender<Job>) -> Option<()> {
+fn exchange(stream: TcpStream, queue: mpsc::Sender<Job>, locked: bool) -> Option<()> {
     let timeout = Some(Duration::from_secs(3));
     stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(timeout).ok()?;
@@ -141,7 +230,12 @@ fn exchange(stream: TcpStream, queue: mpsc::Sender<Job>) -> Option<()> {
     .ok()?;
     let mut challenge = [0; 32];
     OsRng.fill_bytes(&mut challenge);
-    ws.send(Message::binary(challenge.to_vec())).ok()?;
+    let mut greeting = Vec::new();
+    if locked {
+        greeting.push(1);
+    }
+    greeting.extend(challenge);
+    ws.send(Message::binary(greeting)).ok()?;
     let Message::Binary(frame) = ws.read().ok()? else {
         return None;
     };
@@ -214,6 +308,9 @@ struct Call {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Op {
+    Enroll,
+    Status,
+    Focus,
     List,
     Get {
         id: String,
@@ -228,6 +325,12 @@ enum Op {
     },
     Otp {
         id: String,
+    },
+    Update {
+        id: String,
+        account: String,
+        previous: String,
+        secret: String,
     },
     Save {
         account: String,
@@ -257,6 +360,8 @@ fn dispatch(session: &mut Session, call: Call) -> Result<Value> {
             .ok_or("条目不再匹配当前站点。")
     };
     match call.operation {
+        Op::Enroll => Err("请在桌面端选择信任浏览器。"),
+        Op::Status | Op::Focus => Ok(json!({"locked":false})),
         Op::List => {
             let rows: Vec<_> = entries()
                 .take(65)
@@ -297,6 +402,20 @@ fn dispatch(session: &mut Session, call: Call) -> Result<Value> {
             Ok(
                 json!({"secret":otp.code(now), "until":(now - now % otp.period + otp.period) * 1000}),
             )
+        }
+        Op::Update {
+            id,
+            account,
+            previous,
+            secret,
+        } => {
+            let mut e = entry(&id)?.clone();
+            if secret.is_empty() || e.account != account || e.secret != previous {
+                return Err("条目或表单已变化，未更新。");
+            }
+            e.secret = secret;
+            session.transact(|r| r.put(e))?;
+            Ok(json!({"saved":true}))
         }
         Op::Save { account, secret } => {
             if account.trim().is_empty() || secret.is_empty() {

@@ -61,6 +61,42 @@ export function loginForm(origin, op, credential, submittedForm, button) {
       input.checkVisibility({opacityProperty:true, visibilityProperty:true, contentVisibilityAuto:true}) &&
       [...input.getClientRects()].some(rect => rect.width > 0 && rect.height > 0);
   };
+  const sameSite = value => {
+    try { const u = new URL(value, document.baseURI); return u.protocol === 'https:' && u.origin === origin && !u.username && !u.password; }
+    catch { return false; }
+  };
+  const safeDestination = form => sameSite(form.action) && ![...form.elements].some(el =>
+    (el.hasAttribute('formmethod') && el.formMethod !== 'post') ||
+    (el.hasAttribute('formaction') && !sameSite(el.formAction)));
+  if (op === 'otp-probe' || op === 'otp-fill') {
+    const fields = [...document.querySelectorAll('input[autocomplete~="one-time-code" i]')].filter(usable);
+    if (fields.length !== 1) return null;
+    const [input] = fields, form = input.form;
+    if (input.type !== 'text' || input.value || form?.method !== 'post' || !safeDestination(form)) return null;
+    if (op === 'otp-probe') return true;
+    if (!/^\d{6}(?:\d{2})?$/.test(credential.secret) || !Number.isFinite(credential.until) || Date.now() >= credential.until ||
+        (input.maxLength >= 0 && input.maxLength < credential.secret.length)) return null;
+    input.value = credential.secret;
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    return input.isConnected && input.value === credential.secret;
+  }
+  if (['new-probe','new-fill','new-read'].includes(op)) {
+    const boxes = [...document.querySelectorAll('input[type="password"][autocomplete~="new-password" i]')].filter(usable);
+    if (!boxes.length || boxes.length > 2) return null;
+    const form = boxes[0].form;
+    if (form?.method !== 'post' || !safeDestination(form) || boxes.some(b => b.form !== form)) return null;
+    const users = [...form.elements].filter(el => el instanceof HTMLInputElement && ['email','text','tel'].includes(el.type) &&
+      /(?:^|\s)(username|email)(?:\s|$)/i.test(el.autocomplete) && usable(el));
+    if (users.length !== 1 || !users[0].value.trim()) return null;
+    if (op === 'new-read') return boxes[0].value && boxes[0].value.length <= 8192 && boxes.every(b => b.value === boxes[0].value)
+      ? {account:users[0].value, secret:boxes[0].value} : null;
+    if (boxes.some(b => b.value || (b.maxLength >= 0 && b.maxLength < 24))) return null;
+    if (op === 'new-probe') return true;
+    if (credential.secret?.length !== 24) return null;
+    for (const b of boxes) b.value = credential.secret;
+    for (const b of boxes) b.dispatchEvent(new Event('input',{bubbles:true}));
+    return boxes.every(b => b.isConnected && b.value === credential.secret);
+  }
   const inputs = submittedForm ? [...submittedForm.elements] : [...document.querySelectorAll('input')];
   const pwds = inputs.filter(el => el instanceof HTMLInputElement && el.type === 'password' && usable(el));
   if (pwds.length !== 1) return null;
@@ -80,15 +116,9 @@ export function loginForm(origin, op, credential, submittedForm, button) {
     }
   }
   const fields = form ? [...form.elements] : [...scope.querySelectorAll('input')].filter(el => !el.form);
-  const sameSite = value => {
-    try { const u = new URL(value, document.baseURI); return u.protocol === 'https:' && u.origin === origin && !u.username && !u.password; }
-    catch { return false; }
-  };
   // A native GET can put even an HTTPS password into history and server logs.
   if (form && ((form.method !== 'post' && !(jsClick && button.type === 'button' && !form.hasAttribute('method') && !form.hasAttribute('action'))) ||
-    !sameSite(form.action) || fields.some(el =>
-    (el.hasAttribute('formmethod') && el.formMethod !== 'post') ||
-    (el.hasAttribute('formaction') && !sameSite(el.formAction))))) return null;
+    !safeDestination(form))) return null;
   const users = fields.filter(el => el instanceof HTMLInputElement && ['text','email','tel'].includes(el.type) && usable(el));
   const named = users.filter(el => /(?:^|\s)(username|email)(?:\s|$)/.test(el.autocomplete));
   const choices = named.length ? named : users.filter(el => ['', 'on', 'off'].includes(el.autocomplete));

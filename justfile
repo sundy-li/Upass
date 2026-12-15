@@ -4,7 +4,7 @@ default:
 
 # Exercise the sync server's authorization, transactions and retention.
 sync-test:
-    python3 -m unittest discover -s server -v
+    cargo test --locked --release -p upass-server -p upass-cli
 
 # Test two native clients against a temporary loopback HTTPS server.
 sync-e2e:
@@ -13,8 +13,8 @@ sync-e2e:
 # Check formatting, lint and run the desktop unit tests.
 check:
     cargo fmt --all -- --check
-    cargo clippy --locked --release --all-targets -- -D warnings
-    cargo test --locked --release
+    cargo clippy --locked --release --workspace --all-targets -- -D warnings
+    cargo test --locked --release --workspace
 
 # Exercise the native macOS UI with isolated demo vaults.
 qa-macos:

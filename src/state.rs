@@ -53,14 +53,18 @@ pub struct Store {
     pub prefs: Signal<crate::preferences::Prefs>,
     pub vault_name: Signal<String>,
     pub choosing_vault: Signal<bool>,
-    #[cfg(any(target_os = "macos", target_os = "android"))]
+    #[cfg(target_os = "android")]
     pub bio_attempt: Signal<Option<(u64, String)>>,
+    #[cfg(target_os = "macos")]
+    pub bio_attempt: Signal<Option<(u64, String, u64)>>,
     pub session: Signal<Option<Rc<RefCell<Session>>>>,
     pub bridge: Signal<Option<Rc<crate::extension::Bridge>>>,
     #[cfg(target_os = "macos")]
     pub agent: Signal<Option<Rc<crate::key_agent::Agent>>>,
     #[cfg(target_os = "macos")]
     pub agent_prompt: Signal<Option<Rc<crate::key_agent::Prompt>>>,
+    #[cfg(target_os = "macos")]
+    pub(crate) proxy: Signal<Option<Rc<crate::cli_access::proxy::Grant>>>,
     pub filter: Signal<Filter>,
     pub query: Signal<String>,
     pub selected: Signal<Option<u64>>,
@@ -72,6 +76,7 @@ pub struct Store {
     pub hotkey_failed: Signal<bool>,
     pub recording_hotkey: Signal<bool>,
     pub audit: Signal<u8>,
+    pub sync_work: Signal<bool>,
     pub tag_target: Signal<String>,
     pub message: Signal<String>,
 }
@@ -102,6 +107,8 @@ impl Store {
             agent: signal_with(None, SignalEquals::Never),
             #[cfg(target_os = "macos")]
             agent_prompt: signal_with(None, SignalEquals::Never),
+            #[cfg(target_os = "macos")]
+            proxy: signal_with(None, SignalEquals::Never),
             filter: signal(Filter::All),
             query: signal(String::new()),
             selected: signal(None),
@@ -113,6 +120,7 @@ impl Store {
             hotkey_failed: signal(false),
             recording_hotkey: signal(false),
             audit: signal(0),
+            sync_work: signal(false),
             tag_target: signal(String::new()),
             message: signal(String::new()),
         }
@@ -134,11 +142,30 @@ impl Store {
         }
     }
     pub fn begin(self, s: Session) {
+        #[cfg(target_os = "macos")]
+        self.proxy.set(None);
         self.bridge.set(None);
         if !s.is_demo() {
             self.set_pref(|p| p.last_vault = self.vault_name.get_untracked());
+            #[cfg(target_os = "macos")]
+            if let Ok(Some(pair)) = s.load_pairing() {
+                let _ =
+                    crate::local_names::remember(&pair.endpoint, &self.vault_name.get_untracked());
+            }
         }
         let backup_error = s.rotate_backups().err();
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let backup_error = match s.trusted_browser() {
+            Ok(Some(key)) => match crate::extension::Bridge::start() {
+                Ok(b) => {
+                    self.bridge.set(Some(Rc::new(b.trust(key))));
+                    backup_error
+                }
+                Err(_) => Some("无法启动本机连接，请检查端口 47631 是否被占用。"),
+            },
+            Ok(None) => backup_error,
+            Err(e) => Some(e),
+        };
         self.filter.set(Filter::All);
         self.query.set(String::new());
         self.selected.set(None);
@@ -173,13 +200,20 @@ impl Store {
         }
     }
     pub fn lock(self) {
+        #[cfg(target_os = "macos")]
+        self.proxy.set(None);
         self.choosing_vault.set(false);
         #[cfg(target_os = "macos")]
         {
             self.agent_prompt.set(None);
             self.agent.set(None);
         }
-        self.bridge.set(None);
+        if self.session.with_untracked(Option::is_some) {
+            let parked = self
+                .bridge
+                .with_untracked(|b| b.as_ref().and_then(|b| b.park()).map(Rc::new));
+            self.bridge.set(parked);
+        }
         self.recording_hotkey.set(false);
         self.quick.set(false);
         self.epoch.update(|n| *n += 1);
@@ -208,6 +242,8 @@ impl Store {
         });
         match result {
             Ok(()) => {
+                #[cfg(target_os = "macos")]
+                self.proxy.set(None);
                 self.rev.update(|v| *v += 1);
                 true
             }

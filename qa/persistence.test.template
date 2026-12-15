@@ -12,7 +12,8 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await app.waitFor('请输入完整的 HTTPS 保管库地址，包含 /v1/vaults/ 和 32 位库 ID。');
   await app.type('label:https://sync.example/v1/vaults/…','https://127.0.0.1:1/v1/vaults/'+'b'.repeat(32));
   await app.press('重试下载');
-  await app.waitFor('令牌格式不正确，请从配对信息复制完整的 64 位小写十六进制令牌。');
+  await app.waitFor('请粘贴完整同步链接，包括 # 后的连接信息。');
+  expect(app.texts()).not.toContain('同步令牌');
   expect(app.texts()).not.toContain('确认主密码');
   expect(app.texts()).not.toContain('原库主密码');
   await app.press('返回');

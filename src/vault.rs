@@ -29,6 +29,7 @@ pub(crate) use biometric::PendingUnlock;
 pub use biometric::enrolled;
 #[cfg(target_os = "android")]
 pub(crate) use biometric::{prefer_biometric, prefers_biometric};
+mod browser_trust;
 mod exchange;
 pub(crate) mod hosted;
 pub(crate) mod removal;
@@ -283,6 +284,15 @@ pub struct Session {
     disk: Option<Disk>,
 }
 impl Session {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn receipt_key(&self) -> Result<Key> {
+        use hmac::{Hmac, Mac};
+        let disk = self.disk.as_ref().ok_or(IO)?;
+        let mut mac =
+            <Hmac<sha2::Sha256> as Mac>::new_from_slice(disk.key.as_ref()).map_err(|_| IO)?;
+        mac.update(b"Upass CI rotation receipts v1\0");
+        Ok(Zeroizing::new(mac.finalize().into_bytes().into()))
+    }
     #[cfg(test)]
     pub fn demo() -> Self {
         Self::demo_localized(false)
@@ -355,6 +365,7 @@ impl Session {
         self.disable_biometry()?;
         // A rekey needs a new server slot; never reuse its old bearer credential.
         self.forget_pairing()?;
+        self.forget_browser()?;
         let d = self.disk.as_mut().unwrap();
         let salt = random();
         let key = derive(new, &salt)?;

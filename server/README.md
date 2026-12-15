@@ -10,21 +10,26 @@ Use a private directory owned by an unprivileged service account. Example below 
 ROOT=/srv/upass-sync  # replace with your writable service directory
 umask 077
 mkdir -p "$ROOT/app" "$ROOT/data"
-cp sync.py LICENSE "$ROOT/app/"
-python3 -m venv "$ROOT/venv"
-"$ROOT/venv/bin/python" -m pip install gunicorn==27.0.1
+# Source checkout: build at repository root. In the macOS kit use ../upass instead.
+(cd .. && cargo build --release --locked -p upass-cli)
+install -m 700 ../target/release/upass "$ROOT/app/upass"
+export PATH="$ROOT/app:$PATH" UPASS_DB="$ROOT/data/sync.db"
 ```
 
-Copy `upass-sync.ini.example` to the existing host Supervisor include directory (Homebrew on Apple Silicon: `/opt/homebrew/etc/supervisor.d/upass-sync.ini`). Replace `/srv/upass-sync` throughout with the actual **absolute path** and set `user=` to the service account (or omit it for Supervisor running as that same non-root user). Gunicorn binds only `127.0.0.1:18765`; keep a trusted HTTPS proxy, such as Tailscale Serve, in front of it. Do not publish the HTTP port.
+Copy `upass-server.ini.example` to the existing host Supervisor include directory (Homebrew on Apple Silicon: `/opt/homebrew/etc/supervisor.d/upass-server.ini`). Replace `/srv/upass-sync` throughout with the actual **absolute path** and set `user=` to the service account (or omit it for Supervisor running as that same non-root user). The Rust executable binds only `127.0.0.1:18765`; keep a trusted HTTPS proxy, such as Tailscale Serve, in front of it. Do not publish the HTTP port.
 
 ```sh
 sudo supervisorctl reread
-sudo supervisorctl update upass-sync
-sudo supervisorctl status upass-sync
-# Maintenance: sudo supervisorctl restart upass-sync
+sudo supervisorctl update upass-server
+sudo supervisorctl status upass-server
+# Maintenance: sudo supervisorctl restart upass-server
 ```
 
-For a **new** slot only, run `UPASS_DB="$ROOT/data/sync.db" "$ROOT/venv/bin/python" "$ROOT/app/sync.py"` as the service account. For an existing server, stop the original writer, migrate a consistent SQLite backup (including all slots), and start only the new service. No token rotation or re-pairing is needed. Keep the old database offline as a backup; do not roll back to a stale copy after new writes.
+For a **new** slot only, run `UPASS_DB="$ROOT/data/sync.db" upass server --provision` as the service account. For an existing server, stop the original writer, migrate a consistent SQLite backup (including all slots), and start only the new service. No token rotation or re-pairing is needed. Keep the old database offline as a backup; do not roll back to a stale copy after new writes.
+
+### Local Web Admin
+
+One `upass server` process serves sync and local admin on separate listeners. Run `upass server web` on the host to open http://127.0.0.1:18766 and get a single-use two-minute login code. The session lasts 15 minutes. Set HOME and UPASS_DB consistently for the service and local administrator. Never forward the admin listener. Use `--admin-bind 127.0.0.1:PORT` to change its port, or `--no-admin` for sync only. Both configured ports must be available. The Docker loopback listener is internal to the container, not published.
 
 ## Alternative: Docker Compose
 
@@ -35,16 +40,32 @@ cd server
 export SYNC_DOMAIN=sync.example.org  # replace with your DNS name
 # Save SYNC_DOMAIN in your deployment environment for subsequent compose commands.
 docker compose up --build -d
-docker compose exec -T sync python sync.py
+docker compose exec -T sync upass server --provision --base-url "https://$SYNC_DOMAIN"
 ```
 
-The last command provisions **one** vault and prints a random `/v1/vaults/<id>` path and a separate 256-bit bearer token. Combine `https://YOUR_DOMAIN` with that path. Deliver the URL and token privately. Never put the token in a URL, issue, screenshot or log. The token authorizes reads and writes to only this slot; it is **not** the master password. There is no public signup or list-vaults route. Provision a different slot for each vault/user. To revoke a lost token, run `docker compose exec -T sync python sync.py --rotate <vault-id>` and give the replacement to the remaining devices. This does not recall downloaded data.
+The last command provisions **one** vault and prints a private sync link. Without `--base-url`, prepend your HTTPS origin to the printed path, keeping its `#token=…` fragment. Paste only into Upass. The app removes the fragment before networking. Treat the entire link as a credential. Never put a token in a query string, browser, issue, screenshot or log. The token authorizes reads and writes to only this slot; it is **not** the master password. There is no public signup or list-vaults route. Provision a different slot for each vault/user. To revoke a lost token, run `docker compose exec -T sync upass server --rotate <vault-id>` and give the replacement to the remaining devices. This does not recall downloaded data.
+
+## Pair by QR code
+
+Upgrade `upass` and restart the service with the same SQLite database (Docker: rebuild the image). First publish a snapshot using the owner token as described below. On the server, use an interactive terminal with the same UPASS_DB: `upass server --pair https://YOUR_DOMAIN/v1/vaults/VAULT_ID --role reader` (Docker: `docker compose exec sync upass server --pair https://YOUR_DOMAIN/v1/vaults/VAULT_ID --role reader`). QR rendering is built in. Alternatively use Tools → Pair and Manage Devices on the owner's Mac. Use `editor` for two-way sync. Never display a QR in logs, a shared terminal or a recording. Check that the supplied HTTPS URL points to this exact server.
+
+Scan in the new Android app, verify the server and role, and type the six digits shown by that device on the issuing side. The server accepts only one claim per invite and one active invitation per slot; a new invitation replaces the previous one. Invitations expire in five minutes. The joining device generates its own credential; approval registers its digest. The server also stores the device label, grant time and last sync request time. Approval alone does not decrypt the snapshot; enter the original master password locally. Revoke on the owner Mac or use `upass server --remove-member MEMBER_ID`. Revocation does not remove offline copies.
 
 ## Connect two devices
 
-1. On device A, back up and unlock a real vault. Open **Tools → Vault sync… → Encrypted server sync** on macOS (on other platforms: **Settings → Encrypted server sync**), enter its vault URL and sync token, and select **Sync now**. This publishes an encrypted snapshot to the empty slot. Demo vaults cannot sync.
-2. On device B (desktop or phone), open **Restore from sync server…** on the lock screen. Enter the same URL and token and choose **Download encrypted snapshot**. Next choose an **unused local vault name**, enter the **original vault's master password**, and verify to restore. Do not select Create vault: that would create a different key. Restore authenticates the snapshot locally and never replaces an existing vault.
-3. After editing, open the same sync panel and sync. Sync is **manual**; a locked or offline device never needs the server to use its local data. After a successful sync or restore, this device encrypts the URL and token separately from the vault snapshot. Unlock the same local vault and select **Sync now** to reuse the connection. **Forget connection** removes the saved pair from this device; it does not revoke the server token or erase sync history. An in-flight upload can finish after locking, but a late result cannot change a new session.
+1. On device A, back up and unlock a real vault. Open **Tools → Vault sync… → Encrypted server sync** on macOS (on other platforms: **Settings → Encrypted server sync**), paste the private sync link, and select **Sync now**. This publishes an encrypted snapshot to the empty slot. Demo vaults cannot sync.
+2. On device B (desktop or phone), open **Restore from sync server…** on the lock screen. Paste a private sync link and choose **Download encrypted snapshot**. Next choose an **unused local vault name**, enter the **original vault's master password**, and verify to restore. Do not select Create vault: that would create a different key. Restore authenticates the snapshot locally and never replaces an existing vault.
+3. After editing, open the same sync panel and sync. Sync is **manual by default**. New clients can opt in per device to a check every minute while browsing an unlocked vault. Divergence disables automatic sync for manual review. Offline unlock does not need the server. After a successful sync or restore, this device encrypts the URL and token separately from the vault snapshot. Unlock the same local vault and select **Sync now** to reuse the connection. **Forget connection** removes the saved pair from this device; it does not revoke the server token or erase sync history. An in-flight upload can finish after locking, but a late result cannot change a new session.
+
+## A shared family vault (self-hosted preview)
+
+Create a **separate vault, master password and server slot** for family items. Never invite anyone to a slot containing personal items: every member can decrypt the entire shared vault. The operator runs `upass server --add-member VAULT_ID --role editor` (or `reader`, the default) locally against the same database. Keep the member ID; deliver that person's token and the shared vault master password via separate private channels. Do not hand out the original owner's sync token. The member restores the slot to an unused local name. Editors sync ordinary changes to the same encrypted history; a reader can modify a local copy but cannot publish changes.
+
+Remove a member with `upass server --remove-member MEMBER_ID`. This stops future server reads and writes with that token; other members keep their tokens. It **cannot** recall cached credentials, downloaded snapshots or the shared decryption password. For a departure involving sensitive data, rotate the actual website passwords, change the shared vault password, provision a new slot and give only remaining members new credentials. Rotating only the owner token does not revoke any member token. Restoring an older server backup can restore old permissions; recheck revocations. This is slot-level access, not individually wrapped family keys, a public invite link or an account recovery service.
+
+## CI field grants (administrator inventory)
+
+Register a sealed grant from a trusted vault owner with `upass server --service-grant grant.json --task nightly-build --days 7`. Supply only a non-sensitive task label; never put a credential in a label or upload the CI token or the local rotation receipt. `upass server --service-list` lists IDs, labels, Unix timestamps and registration state locally. It is not a public endpoint, access log or field-freshness report. `upass server --service-revoke GRANT_ID` removes the retrievable bundle and keeps a tombstone preventing its re-registration. Upgrade all administrator scripts together; do not mix old writers with the new inventory. Previously deleted grants have no history. Restoring an old database can undo revocations.
 
 ## What happens on conflict?
 

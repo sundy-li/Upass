@@ -30,7 +30,7 @@ pub fn tr(s: &str) -> &str {
                 "未能在本机保存同步连接，下次需重新输入。"
             }
             "Could not read the saved sync connection. Enter the URL and token again." => {
-                "无法读取已保存的连接，请重新输入地址和令牌。"
+                "无法读取已保存的连接，请重新输入同步链接。"
             }
             "Syncing…" => "正在同步…",
             "Restore server vault" => "恢复服务器上的保管库",
@@ -203,6 +203,12 @@ pub fn tr(s: &str) -> &str {
             "Try automatically on the next unlock. Cancel to enter your master password."
         }
         "使用生物验证解锁" => "Unlock with biometrics",
+        "触控 ID 暂不可用，请稍后重试或输入主密码。" => {
+            "Touch ID is temporarily unavailable. Try again or enter your master password."
+        }
+        "请将 Upass 解锁窗口切到前台，再试一次。" => {
+            "Bring the Upass unlock window to the foreground and try again."
+        }
         "启用本库生物验证" => "Enable biometrics for this vault",
         "停用生物验证" => "Disable biometrics",
         "设备未配置可用的生物验证。" => "Biometrics are not available on this device.",
@@ -221,6 +227,14 @@ pub fn tr(s: &str) -> &str {
         }
         "复制配对码" => "Copy pairing code",
         "断开扩展" => "Disconnect extension",
+        "信任此浏览器…" => "Trust this browser…",
+        "撤销浏览器信任" => "Revoke browser trust",
+        "信任浏览器在每次解锁此库后访问已授权站点？" => {
+            "Trust this browser for authorized sites whenever you unlock this vault?"
+        }
+        "临时配对在锁库时结束。信任浏览器仅对本机此库有效，解锁后自动重连；只把配对码粘贴到扩展。" => {
+            "Session pairing ends on lock. A trusted browser reconnects after you unlock this local vault. Paste pairing codes only in the extension."
+        }
         "启用本次配对" => "Enable session pairing",
         "无法启动本机连接，请检查端口 47631 是否被占用。" => {
             "Could not start local pairing. Check whether port 47631 is in use."
@@ -358,6 +372,40 @@ pub fn tr(s: &str) -> &str {
         "备份与恢复" => "Backup and recovery",
         "保管库同步" => "Vault sync",
         "扩展配对" => "Extension pairing",
+        "启用自动同步（浏览时每分钟）" => {
+            "Enable automatic sync (every minute while browsing)"
+        }
+        "此令牌无发布权限；本机更改已保留。" => {
+            "This token cannot publish changes. Local edits were kept."
+        }
+        "关闭自动同步" => "Disable automatic sync",
+        "正在同步，请稍后重试。" => "Sync in progress. Try again shortly.",
+        "同步有分歧，自动同步已关闭。请在保管库同步中核对。" => {
+            "Vaults diverged. Automatic sync is off. Open Vault sync to review."
+        }
+        "撤销本机 API 代理授权" => "Revoke Local API Proxy Grant",
+        "同步链接" => "Sync link",
+        "复制一次性配对链接" => "Copy one-time pairing link",
+        "粘贴完整同步链接，成功后将在本机加密保存。" => {
+            "Paste the full sync link. It is saved encrypted on this device after sync."
+        }
+        "请粘贴完整同步链接，包括 # 后的连接信息。" => {
+            "Paste the full sync link, including the part after #."
+        }
+        "连接与管理设备" => "Pair and Manage Devices",
+        "扫码配对或从同步服务器恢复…" => "Scan to pair or restore from sync…",
+        "连接已有保管库" => "Connect an existing vault",
+        "扫描配对二维码" => "Scan pairing QR code",
+        "配对邀请（可粘贴二维码内容）" => "Pairing invitation (paste QR contents)",
+        "生成只读二维码" => "Create read-only QR code",
+        "生成读写二维码" => "Create read-write QR code",
+        "新设备显示的六位码" => "Six digits shown on the new device",
+        "确认服务器并申请配对" => "Confirm server and request pairing",
+        "批准配对" => "Approve pairing",
+        "取消邀请" => "Cancel invitation",
+        "查看已配对设备" => "Show paired devices",
+        "撤销设备" => "Revoke device",
+        "授权命令行请求…" => "Authorize CLI Request…",
         "导入…" => "Import…",
         "导出…" => "Export…",
         "窗口" => "Window",

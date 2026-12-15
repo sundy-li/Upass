@@ -20,6 +20,40 @@ fn call<T>(f: impl FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> jni::errors::Result<
             FAILED
         })
 }
+pub(crate) fn scan_pair() -> Result<String> {
+    call(|env, obj| {
+        let value = env
+            .call_method(obj, "scanPair", "()Ljava/lang/String;", &[])?
+            .l()?;
+        if value.is_null() {
+            return Err(jni::errors::Error::NullPtr("scan"));
+        }
+        let text = jni::objects::JString::from(value);
+        let decoded: String = env.get_string(&text)?.into();
+        Ok(decoded)
+    })
+    .map_err(|_| "扫码已取消或相机不可用，请检查相机权限。")
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_upass_PairCamera_decode(
+    env: JNIEnv<'_>,
+    _class: jni::objects::JClass<'_>,
+    frame: JByteArray<'_>,
+    w: i32,
+    h: i32,
+) -> jni::sys::jstring {
+    let null = std::ptr::null_mut();
+    if !(64..=1280).contains(&w) || !(64..=960).contains(&h) {
+        return null;
+    }
+    let Ok(b) = env.convert_byte_array(&frame) else {
+        return null;
+    };
+    let Some(text) = crate::hosted_sync::pair::decode(&b, w as usize, h as usize) else {
+        return null;
+    };
+    env.new_string(text).map(|s| s.into_raw()).unwrap_or(null)
+}
 pub(crate) fn clear_document() {
     let _ = call(|env, obj| env.call_method(obj, "clearDocument", "()V", &[])?.v());
 }

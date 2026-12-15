@@ -128,6 +128,45 @@ pub struct Attachment {
     pub name: String,
     pub encoded: String,
 }
+// Track matched query prefixes rather than expanding all combinations of
+// pronunciations. Restart at each character so 中国建设银行 also matches jsyh.
+fn pinyin_matches(text: &str, query: &str, initials: bool) -> bool {
+    use pinyin::ToPinyinMulti;
+    let mut active = Vec::<usize>::new();
+    let mut next = Vec::new();
+    for c in text.chars() {
+        let readings = c.to_pinyin_multi();
+        active.push(0);
+        for offset in active.drain(..) {
+            let rest = &query[offset..];
+            if let Some(readings) = readings {
+                for sound in readings {
+                    let part = if initials {
+                        sound.first_letter()
+                    } else {
+                        sound.plain()
+                    };
+                    if part.starts_with(rest) {
+                        return true;
+                    }
+                    if rest.starts_with(part) {
+                        next.push(offset + part.len());
+                    }
+                }
+            } else if rest.starts_with(c) {
+                let end = offset + c.len_utf8();
+                if end == query.len() {
+                    return true;
+                }
+                next.push(end);
+            }
+        }
+        next.sort_unstable();
+        next.dedup();
+        std::mem::swap(&mut active, &mut next);
+    }
+    false
+}
 impl Entry {
     pub fn subtitle(&self) -> String {
         if self.kind.credentials() {
@@ -170,9 +209,19 @@ impl Entry {
     }
     pub fn matches(&self, q: &str) -> bool {
         let q = q.trim().to_lowercase();
+        if q.is_empty() {
+            return true;
+        }
+        let roman = q.bytes().any(|b| b.is_ascii_alphabetic());
         [&self.title, &self.account, &self.extra, &self.tags]
             .iter()
-            .any(|v| v.to_lowercase().contains(&q))
+            .any(|v| {
+                let text = v.to_lowercase();
+                text.contains(&q)
+                    || (roman
+                        && !text.is_ascii()
+                        && (pinyin_matches(&text, &q, true) || pinyin_matches(&text, &q, false)))
+            })
     }
     pub fn validate(&self) -> Result<()> {
         if self.title.trim().is_empty() {

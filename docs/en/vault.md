@@ -24,4 +24,4 @@
 
 ## Chrome extension
 
-**Chrome (optional):** load the kit's `extension/` folder as an unpacked extension. On macOS, open **Tools → Extension pairing** in an unlocked real vault, and paste the session code into the extension popup, **not the website**. Grant access only to trusted HTTPS sites. Locking the app ends pairing; the extension does not submit logins for you. See the [English quick start](../START-HERE.en.txt).
+**Chrome (optional):** load the kit's `extension/` folder as an unpacked extension. On macOS, open **Tools → Extension pairing** in an unlocked real vault, and select session pairing or **Trust this browser…**. Paste the code into the extension popup, **not the website**. Grant access only to trusted HTTPS sites. Locking blocks reads, saves and fills in both modes. A trusted browser reconnects after you unlock this same vault and retains your per-site fill preferences. Revoke trust in the same desktop panel. If Upass has quit or just restarted, open and unlock it manually first. See the [English quick start](../START-HERE.en.txt).

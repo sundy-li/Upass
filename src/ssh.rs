@@ -273,19 +273,28 @@ pub fn agent_prompt(st: Store, p: std::rc::Rc<crate::key_agent::Prompt>) -> View
         .flatten();
     let direct = enrollment.is_some();
     if let Some(blob) = enrollment
-        && !p.auto_touch_attempted.replace(true)
+        && !p.auto_touch_attempted.get()
     {
         let prompt = p.clone();
         let gate = gate.clone();
         spawn(async move {
             // Paint the request before presenting Touch ID. This task belongs to the form.
-            timer(std::time::Duration::from_millis(250)).await;
-            if !crate::key_agent::current(st, &prompt) || !pass.with_untracked(String::is_empty) {
-                return;
-            }
-            let Some(widget) = crate::biometry::embedded::Gate::start(&prompt.signing_reason())
-            else {
-                return;
+            let widget = loop {
+                timer(std::time::Duration::from_millis(250)).await;
+                if !crate::key_agent::current(st, &prompt)
+                    || prompt.auto_touch_attempted.get()
+                    || !pass.with_untracked(String::is_empty)
+                    || st.prefs.get_untracked().ssh_signing
+                        != crate::preferences::SshSigning::TouchIdDirect
+                {
+                    return;
+                }
+                if let Some(widget) =
+                    crate::biometry::embedded::Gate::start(&prompt.signing_reason())
+                {
+                    prompt.auto_touch_attempted.set(true);
+                    break widget;
+                }
             };
             let id = widget.0;
             *gate.borrow_mut() = Some(widget);

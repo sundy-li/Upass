@@ -134,7 +134,33 @@ fn remember_persists_without_overwriting_existing_login() {
     assert_eq!(s.data.entries[0].secret, "original");
 }
 
-// For qa/chrome-extension.py only. No vault files, clipboard or real user profile.
+#[test]
+fn explicit_update_checks_origin_account_and_previous_password() {
+    let mut s = Session::demo();
+    call(
+        &mut s,
+        SITE,
+        Op::Save {
+            account: "fixture".into(),
+            secret: "first".into(),
+        },
+    )
+    .unwrap();
+    let id = s.data.entries.iter().find(|e| e.extra == SITE).unwrap().id;
+    let update = |user: &str, old: &str| Op::Update {
+        id: id.to_string(),
+        account: user.into(),
+        previous: old.into(),
+        secret: "second".into(),
+    };
+    assert!(call(&mut s, "https://other.test", update("fixture", "first")).is_err());
+    assert!(call(&mut s, SITE, update("other", "first")).is_err());
+    assert!(call(&mut s, SITE, update("fixture", "stale")).is_err());
+    call(&mut s, SITE, update("fixture", "first")).unwrap();
+    assert_eq!(s.data.get(id).unwrap().history[0].value, "first");
+}
+
+// For qa/chrome-extension.py only. Disposable vault and profile; no clipboard.
 #[test]
 #[ignore]
 fn chromium_fixture() {
@@ -142,8 +168,10 @@ fn chromium_fixture() {
     let marker = std::path::PathBuf::from(marker);
     let mut bridge = Bridge::start().unwrap();
     std::fs::write(&marker, bridge.code().as_bytes()).unwrap();
-    let mut session = Session::demo();
-    let until = std::time::Instant::now() + Duration::from_secs(90);
+    let temp = tempfile::tempdir().unwrap();
+    let pass = "isolated fixture only";
+    let mut session = Some(Session::create(temp.path(), pass).unwrap());
+    let until = std::time::Instant::now() + Duration::from_secs(120);
     while std::time::Instant::now() < until {
         // Simulate ending the bridge session and enabling a new pairing, without
         // driving the real desktop or clipboard. Native lock is tested separately.
@@ -153,7 +181,41 @@ fn chromium_fixture() {
             bridge = Bridge::start().unwrap();
             std::fs::write(marker.with_extension("new"), bridge.code().as_bytes()).unwrap();
         }
-        bridge.service(|call| dispatch(&mut session, call));
+        if marker.with_extension("enroll").is_file() {
+            std::fs::remove_file(marker.with_extension("enroll")).unwrap();
+            drop(bridge);
+            bridge = Bridge::start().unwrap().enrollment();
+            std::fs::write(
+                marker.with_extension("invitation"),
+                bridge.code().as_bytes(),
+            )
+            .unwrap();
+        }
+        if marker.with_extension("lock").is_file() {
+            std::fs::remove_file(marker.with_extension("lock")).unwrap();
+            session.take();
+            bridge = bridge.park().unwrap();
+        }
+        if marker.with_extension("unlock").is_file() {
+            std::fs::remove_file(marker.with_extension("unlock")).unwrap();
+            drop(bridge);
+            let s = Session::unlock(temp.path(), pass).unwrap();
+            bridge = Bridge::start()
+                .unwrap()
+                .trust(s.trusted_browser().unwrap().unwrap());
+            session = Some(s);
+        }
+        bridge.service(|call| {
+            if let Some(s) = session.as_mut() {
+                bridge.handle_session(s, call)
+            } else {
+                assert!(call.origin.is_empty() && matches!(call.operation, Op::Status | Op::Focus));
+                if matches!(call.operation, Op::Focus) {
+                    std::fs::write(marker.with_extension("focused"), []).unwrap();
+                }
+                Ok(json!({"locked":true}))
+            }
+        });
         std::thread::sleep(Duration::from_millis(10));
     }
 }

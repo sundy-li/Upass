@@ -1,4 +1,4 @@
-//! Explicit user-initiated sync. The network worker owns ciphertext and a vault-scoped
+//! Manual sync and optional per-device foreground sync. The network worker owns ciphertext and a vault-scoped
 //! bearer credential, never a Session. Apply responses only to the originating UI revision.
 use crate::{
     model::Result,
@@ -19,7 +19,8 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-#[cfg(test)]
+pub(crate) mod pair;
+#[cfg(any(test, target_os = "macos"))]
 use crate::vault::Session;
 #[cfg(test)]
 mod tests;
@@ -74,19 +75,30 @@ impl Remote {
             return Err(INVALID_FORMAT);
         }
         Ok(Self {
-            agent: Self::agent(ureq::tls::TlsConfig::default()),
+            agent: Self::agent(ureq::tls::TlsConfig::default(), Self::tailnet(&u)),
             endpoint: u.into(),
             token,
         })
     }
     fn into_pairing(self) -> Pairing {
         Pairing {
+            automatic: false,
             endpoint: self.endpoint,
             token: self.token,
         }
     }
-    fn agent(tls: ureq::tls::TlsConfig) -> ureq::Agent {
-        ureq::Agent::config_builder()
+    fn tailnet(url: &url::Url) -> bool {
+        match url.host() {
+            Some(url::Host::Domain(name)) => name.trim_end_matches('.').ends_with(".ts.net"),
+            Some(url::Host::Ipv4(ip)) => matches!(ip.octets(), [100, 64..=127, _, _]),
+            _ => false,
+        }
+    }
+    fn agent(tls: ureq::tls::TlsConfig, direct: bool) -> ureq::Agent {
+        // Environment proxies may ignore macOS Tailscale bypass rules.
+        let builder = ureq::Agent::config_builder();
+        let builder = if direct { builder.proxy(None) } else { builder };
+        builder
             .https_only(true)
             .max_redirects(0)
             .http_status_as_error(false)
@@ -99,38 +111,53 @@ impl Remote {
         self.get_reporting(|_, _| {})
     }
     fn get_reporting(&self, report: impl FnMut(usize, Option<u64>)) -> Result<Head> {
-        let mut res = self
+        self.get_if_changed(None, report)?.ok_or(BAD_RESPONSE)
+    }
+    fn get_if_changed(
+        &self,
+        clean: Option<u64>,
+        report: impl FnMut(usize, Option<u64>),
+    ) -> Result<Option<Head>> {
+        let mut req = self
             .agent
             .get(&self.endpoint)
-            .header("Authorization", format!("Bearer {}", *self.token))
-            .call()
-            .map_err(|e| match e {
-                ureq::Error::Tls(_) | ureq::Error::Rustls(_) => {
-                    "无法建立安全连接。请检查服务器证书和设备时间。"
-                }
-                ureq::Error::Timeout(_) => TIMED_OUT,
-                ureq::Error::HostNotFound => {
-                    "无法解析服务器域名，请检查网址和设备的 DNS 或私网连接。"
-                }
-                ureq::Error::TooManyRedirects => {
-                    "服务器要求重定向。为保护令牌，请直接填写最终的 HTTPS 同步地址。"
-                }
-                ureq::Error::ConnectionFailed | ureq::Error::Io(_) => {
-                    "无法连接同步服务器。请检查地址、网络和私网连接。"
-                }
-                _ => NET,
-            })?;
+            .header("Authorization", format!("Bearer {}", *self.token));
+        if let Some(rev) = clean {
+            req = req.header("If-None-Match", format!("\"{rev}\""));
+        }
+        let mut res = req.call().map_err(|e| match e {
+            ureq::Error::Tls(_) | ureq::Error::Rustls(_) => {
+                "无法建立安全连接。请检查服务器证书和设备时间。"
+            }
+            ureq::Error::Timeout(_) => TIMED_OUT,
+            ureq::Error::HostNotFound => "无法解析服务器域名，请检查网址和设备的 DNS 或私网连接。",
+            ureq::Error::TooManyRedirects => {
+                "服务器要求重定向。为保护令牌，请直接填写最终的 HTTPS 同步地址。"
+            }
+            ureq::Error::ConnectionFailed | ureq::Error::Io(_) => {
+                "无法连接同步服务器。请检查地址、网络和私网连接。"
+            }
+            _ => NET,
+        })?;
+        if res.status().as_u16() == 304 {
+            let actual = revision(res.headers().get("ETag").and_then(|h| h.to_str().ok()))?;
+            return if clean == Some(actual) {
+                Ok(None)
+            } else {
+                Err(BAD_RESPONSE)
+            };
+        }
         check_download_status(res.status().as_u16())?;
         let rev = revision(res.headers().get("ETag").and_then(|h| h.to_str().ok()))?;
         match (res.status().as_u16(), rev) {
-            (204, 0) => Ok(Head { rev, bytes: vec![] }),
+            (204, 0) => Ok(Some(Head { rev, bytes: vec![] })),
             (200, 1..) => {
                 let total = res.body().content_length();
                 let bytes = read_snapshot(res.body_mut().as_reader(), total, report)?;
                 if !crate::vault::has_vault_header(&bytes) {
                     return Err("无法识别保管库格式，文件未被更改。");
                 }
-                Ok(Head { rev, bytes })
+                Ok(Some(Head { rev, bytes }))
             }
             _ => Err(BAD_RESPONSE),
         }
@@ -144,6 +171,9 @@ impl Remote {
             .content_type("application/octet-stream")
             .send(bytes.as_slice())
             .map_err(|_| NET)?;
+        if res.status().as_u16() == 403 {
+            return Err("此令牌无发布权限；本机更改已保留。");
+        }
         if res.status().as_u16() == 409 {
             return Err("Server changed during sync. Sync again to review; your edits were kept.");
         }
@@ -255,17 +285,92 @@ fn revision(header: Option<&str>) -> Result<u64> {
         .and_then(|s| s.strip_prefix('"')?.strip_suffix('"')?.parse().ok())
         .ok_or(BAD_RESPONSE)
 }
-fn fields(url: Signal<String>, token: Signal<String>) -> View {
-    view()
-        .gap_1()
-        .child(named(
-            "Vault HTTPS URL",
-            field("https://sync.example/v1/vaults/…", url, false),
-        ))
-        .child(named(
-            "Sync token",
-            field("Vault-scoped token", token, true),
-        ))
+
+// Serialize manual and timed requests even when their initiating view is closed.
+struct Work(Signal<bool>);
+impl Work {
+    fn start(st: Store) -> Option<Self> {
+        if st.sync_work.get_untracked() {
+            return None;
+        }
+        st.sync_work.set(true);
+        Some(Self(st.sync_work))
+    }
+}
+impl Drop for Work {
+    fn drop(&mut self) {
+        self.0.try_set(false);
+    }
+}
+fn idle_view(st: Store) -> bool {
+    st.page.get_untracked() == crate::state::Page::Browse
+        && st.inspector.get_untracked() == crate::state::Inspector::Detail
+        && !st.quick.get_untracked()
+        && lifecycle() != nsh_core::platform::Lifecycle::Background
+}
+pub(crate) fn automatic_tick(st: Store) {
+    let stamp = Ticket::capture(st);
+    if !idle_view(st) || !stamp.valid(st) || st.sync_work.get_untracked() {
+        return;
+    }
+    let Some(mut p) = st
+        .read(|s| s.load_pairing().ok().flatten())
+        .filter(|p| p.automatic)
+    else {
+        return;
+    };
+    let Ok(remote) = Remote::new(p.endpoint.clone(), p.token.to_string()) else {
+        return;
+    };
+    let clean = st.read(|s| s.clean_revision(&p.endpoint).ok().flatten());
+    let Some(work) = Work::start(st) else { return };
+    spawn(async move {
+        let _work = work;
+        let result = async {
+            let (remote, head) = blocking(move || {
+                let h = remote.get_if_changed(clean, |_, _| {})?;
+                Ok::<_, &'static str>((remote, h))
+            })
+            .await
+            .map_err(|_| NET)??;
+            let Some(head) = head else { return Ok(()) };
+            if !stamp.valid(st) || !idle_view(st) {
+                return Ok(());
+            }
+            let mut next = None;
+            if !st.change(|s| {
+                next = Some(s.reconcile(&p.endpoint, head)?);
+                Ok(())
+            }) {
+                return Ok(());
+            }
+            match next.unwrap() {
+                Step::Done(_) => {}
+                Step::Push(parent, bytes) => {
+                    let stamp = Ticket::capture(st);
+                    let head = blocking(move || remote.push(parent, bytes))
+                        .await
+                        .map_err(|_| NET)??;
+                    if stamp.valid(st) {
+                        st.change(|s| s.remember(&p.endpoint, &head));
+                    }
+                }
+                Step::Merge(_) => {
+                    p.automatic = false;
+                    if st.change(|s| s.save_pairing(&p)) {
+                        st.say("同步有分歧，自动同步已关闭。请在保管库同步中核对。");
+                    }
+                }
+            }
+            Ok::<_, &'static str>(())
+        }
+        .await;
+        if let Err(e) = result
+            && stamp.valid(st)
+        {
+            st.say(e)
+        }
+    });
 }
 
 pub(crate) fn tools(st: Store) -> View {
@@ -273,7 +378,7 @@ pub(crate) fn tools(st: Store) -> View {
     let load_failed = signal(loaded.is_err());
     let saved = signal_with(loaded.ok().flatten().map(Rc::new), SignalEquals::Never);
     let url = signal(String::new());
-    let token = signal(String::new());
+    let paired = signal_with(None::<Rc<Pairing>>, SignalEquals::Never);
     let busy = signal(false);
     type Review = (Ticket, String, Rc<Merge>);
     let pending = signal_with(None::<Review>, SignalEquals::Never);
@@ -341,9 +446,9 @@ pub(crate) fn tools(st: Store) -> View {
             return;
         }
         let previous = saved.get_untracked();
-        let connection = match &previous {
+        let connection = match previous.clone().or_else(|| paired.get_untracked()) {
             Some(p) => Remote::new(p.endpoint.clone(), p.token.to_string()),
-            None => Remote::new(url.get_untracked(), token.get_untracked()),
+            None => url.with_untracked(|s| pair::direct(s)),
         };
         let remote = match connection {
             Ok(r) => r,
@@ -352,9 +457,14 @@ pub(crate) fn tools(st: Store) -> View {
                 return;
             }
         };
+        let Some(work) = Work::start(st) else {
+            st.say("正在同步，请稍后重试。");
+            return;
+        };
         pending.set(None);
         busy.set(true);
         spawn(async move {
+            let _work = work;
             let result = blocking(move || {
                 let h = remote.get()?;
                 Ok::<_, &'static str>((remote, h))
@@ -381,14 +491,21 @@ pub(crate) fn tools(st: Store) -> View {
             }) {
                 return;
             }
+            let had_pairing = previous.is_some();
             let remember_connection = move |connection: Pairing| {
-                if previous.is_some() {
+                if had_pairing {
                     return Ok(());
                 }
                 st.read(|s| Some(s.save_pairing(&connection)))
                     .unwrap_or(Err(SAVE_ERROR))?;
+                #[cfg(target_os = "macos")]
+                let _ = crate::local_names::remember(
+                    &connection.endpoint,
+                    &st.vault_name.get_untracked(),
+                );
                 saved.set(Some(Rc::new(connection)));
-                token.set(String::new());
+                url.set(String::new());
+                paired.set(None);
                 load_failed.set(false);
                 Ok(())
             };
@@ -399,6 +516,14 @@ pub(crate) fn tools(st: Store) -> View {
                         .unwrap_or(m),
                 ),
                 Step::Merge(plan) => {
+                    if let Some(p) = previous.as_ref().filter(|p| p.automatic) {
+                        let mut paused = (**p).clone();
+                        paused.automatic = false;
+                        if !st.change(|s| s.save_pairing(&paused)) {
+                            return;
+                        }
+                        saved.set(Some(Rc::new(paused)));
+                    }
                     pending.set(Some((
                         Ticket::capture(st),
                         remote.endpoint.clone(),
@@ -436,26 +561,75 @@ pub(crate) fn tools(st: Store) -> View {
             }
         });
     };
-    let pairing = dynamic(move || {
-        match saved.get() {
-        None => view().gap_2().child(label(if load_failed.get() { LOAD_ERROR } else { "After a successful sync, this device remembers the URL and token for this vault." },14.,MUTED)).child(fields(url, token)),
-        Some(p) => view().gap_2().child(named("Saved on this device", label(p.endpoint.clone(),14.,INK)))
-            .child(action("Forget connection",false,move || {
-                if busy.get_untracked() || !Ticket::capture(st).valid(st) { return; }
+    let pairing = dynamic(move || match saved.get() {
+        None => view()
+            .gap_2()
+            .child(label(
+                if load_failed.get() {
+                    LOAD_ERROR
+                } else {
+                    "粘贴完整同步链接，成功后将在本机加密保存。"
+                },
+                14.,
+                MUTED,
+            ))
+            .child(pair::join(st, None, url, paired, busy, st.message)),
+        Some(p) => view()
+            .gap_2()
+            .child(named(
+                "Saved on this device",
+                label(p.endpoint.clone(), 14., INK),
+            ))
+            .child(action(
+                if p.automatic {
+                    "关闭自动同步"
+                } else {
+                    "启用自动同步（浏览时每分钟）"
+                },
+                false,
+                move || {
+                    if st.sync_work.get_untracked()
+                        || pending.with_untracked(Option::is_some)
+                        || !Ticket::capture(st).valid(st)
+                    {
+                        return;
+                    }
+                    let mut next = (*p).clone();
+                    next.automatic = !next.automatic;
+                    if st.change(|s| s.save_pairing(&next)) {
+                        saved.set(Some(Rc::new(next)))
+                    }
+                },
+            ))
+            .child(action("Forget connection", false, move || {
+                if st.sync_work.get_untracked()
+                    || busy.get_untracked()
+                    || !Ticket::capture(st).valid(st)
+                {
+                    return;
+                }
                 if st.change(|s| s.forget_pairing()) {
-                    pending.set(None); url.set(String::new()); token.set(String::new()); saved.set(None); st.say("Connection forgotten on this device.");
+                    pending.set(None);
+                    url.set(String::new());
+                    paired.set(None);
+                    saved.set(None);
+                    st.say("Connection forgotten on this device.");
                 }
             })),
-    }
     });
     card()
         .child(title("Encrypted server sync", 17.))
         .child(pairing)
-        .child(action(
-            move || tr(if busy.get() { "Syncing…" } else { "Sync now" }),
-            true,
-            run,
-        ))
+        .child(
+            action(
+                move || tr(if busy.get() { "Syncing…" } else { "Sync now" }),
+                true,
+                run,
+            )
+            .disabled(Prop::bind(move || {
+                busy.get() || url.with(|s| pair::is_invite(s))
+            })),
+        )
         .child(review)
 }
 
@@ -472,8 +646,8 @@ pub(crate) fn restore(st: Store, shown: Signal<bool>) -> View {
             && lifecycle() != nsh_core::platform::Lifecycle::Background
     };
     let url = signal(String::new());
-    let token = signal(String::new());
     let busy = signal(false);
+    let paired = signal_with(None::<Rc<Pairing>>, SignalEquals::Never);
     let meter = signal_with(None::<Arc<Mutex<Download>>>, SignalEquals::Never);
     let stopped_at = signal(None::<Download>);
     let connect = move || {
@@ -483,7 +657,11 @@ pub(crate) fn restore(st: Store, shown: Signal<bool>) -> View {
         dismiss_keyboard();
         stopped_at.set(None);
         let epoch = st.epoch.get_untracked();
-        let remote = match Remote::new(url.get_untracked(), token.get_untracked()) {
+        let target = match paired.get_untracked() {
+            Some(p) => Remote::new(p.endpoint.clone(), p.token.to_string()),
+            None => url.with_untracked(|s| pair::direct(s)),
+        };
+        let remote = match target {
             Ok(r) => r,
             Err(e) => {
                 err.set(e.into());
@@ -517,7 +695,8 @@ pub(crate) fn restore(st: Store, shown: Signal<bool>) -> View {
             }
             match result.map_err(|_| NET).and_then(|r| r) {
                 Ok(pair) => {
-                    token.set(String::new());
+                    url.set(String::new());
+                    paired.set(None);
                     snapshot.set(Some(Rc::new(pair)));
                 }
                 Err(e) => err.set(e.into()),
@@ -538,7 +717,7 @@ pub(crate) fn restore(st: Store, shown: Signal<bool>) -> View {
                         14.,
                         MUTED,
                     ))
-                    .child(fields(url, token))
+                    .child(pair::join(st, Some(shown), url, paired, busy, err))
                     .child(when(
                         move || !err.get().is_empty(),
                         move || {
@@ -577,7 +756,9 @@ pub(crate) fn restore(st: Store, shown: Signal<bool>) -> View {
                             true,
                             connect,
                         )
-                        .disabled(Prop::bind(move || busy.get()))
+                        .disabled(Prop::bind(move || {
+                            busy.get() || url.with(|s| pair::is_invite(s))
+                        }))
                         .style_with(move |s| if busy.get() { s.opacity(0.55) } else { s }),
                     )
                     .child(dynamic(move || {

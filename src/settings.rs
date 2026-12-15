@@ -674,26 +674,36 @@ pub(crate) fn extension_settings(st: Store) -> View {
     card()
         .child(title("Chrome 扩展", 17.))
         .child(label(
-            "仅本次解锁有效。只把配对码粘贴到 Upass 扩展，不要粘贴到网页。",
+            "临时配对在锁库时结束。信任浏览器仅对本机此库有效，解锁后自动重连；只把配对码粘贴到扩展。",
             14.,
             MUTED,
         ))
         .child(dynamic(move || {
-            if st.bridge.with(Option::is_some) {
+            st.rev.get();
+            if let Some(b)=st.bridge.get() {
+                let trusted=b.is_trusted();
                 row()
-                    .child(action("复制配对码", true, move || {
+                    .when(!trusted, |r| r.child(action("复制配对码", true, move || {
                         st.bridge.with_untracked(|b| {
-                            if let Some(b) = b {
+                            if let Some(b) = b && !b.is_trusted() {
                                 st.copy(&b.code());
                             }
                         });
-                    }))
-                    .child(action("断开扩展", false, move || {
+                    })))
+                    .child(action(if trusted {"撤销浏览器信任"} else {"断开扩展"}, false, move || {
+                        if trusted && !st.change(|s|s.forget_browser()) {return;}
                         st.bridge.set(None);
                         crate::privacy::clear();
                     }))
             } else {
-                row().child(action("启用本次配对", false, move || {
+                row().child(action("信任此浏览器…", false, move || {
+                    crate::transfer::confirm(st,"信任浏览器在每次解锁此库后访问已授权站点？",move || {
+                        match crate::extension::Bridge::start() {
+                            Ok(b)=>st.bridge.set(Some(Rc::new(b.enrollment()))),
+                            Err(_)=>st.say("无法启动本机连接，请检查端口 47631 是否被占用。"),
+                        }
+                    });
+                })).when(st.read(|s|s.trusted_browser().is_ok_and(|k|k.is_some())), |r|r.child(action("撤销浏览器信任",false,move || {st.change(|s|s.forget_browser());}))).child(action("启用本次配对", false, move || {
                     match crate::extension::Bridge::start() {
                         Ok(b) => st.bridge.set(Some(Rc::new(b))),
                         Err(_) => st.say("无法启动本机连接，请检查端口 47631 是否被占用。"),
@@ -714,6 +724,7 @@ pub fn rekey(st: Store) -> impl IntoElement {
                 &confirm.get_untracked(),
             )
         }) {
+            st.bridge.set(None);
             st.lock();
         }
     };

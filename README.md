@@ -12,7 +12,7 @@
 
 **Security comes first.** Our goal is to let you replace 1Password without having to put your vault in the cloud. That is a design goal, not a claim of feature parity: Upass does not yet support passkeys. Check the [migration guide](docs/en/data.md) before switching.
 
-**Zero bytes by default.** Upass stores your encrypted vault on your device. Unlocking it, searching for a login or saving a password sends zero bytes over the network. If you choose to sync, you start the transfer yourself: your device encrypts the snapshot before upload, and your master password stays on your device.
+**Zero bytes by default.** Upass stores your encrypted vault on your device. Unlocking it, searching for a login or saving a password sends zero bytes over the network. Sync is manual unless you opt this device into periodic foreground sync: your device encrypts the snapshot before upload, and your master password stays on your device.
 
 ## Install and try it
 
@@ -21,6 +21,8 @@
 3. Create your own vault with a master password of at least 12 characters. Add and save a test login, press `⌘L` on Mac, then unlock it again. There is no password reset service; keep an independent encrypted backup.
 
 ## Guides
+
+- [Upass CLI](docs/CLI.md) — authenticated secret injection, scoped service grants and offline password audit
 
 - [Using your vault](docs/en/vault.md) — entries, Quick Access, shortcuts and Chrome pairing
 - [Locking and security](docs/en/security.md) — auto-lock, biometrics and SSH keys

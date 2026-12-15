@@ -5,6 +5,7 @@ unsafe extern "C" {
     fn up_set_lock_seconds(seconds: u64);
     fn up_should_lock() -> bool;
     fn up_ready_for_touch_id() -> bool;
+    fn up_window_presentation() -> u64;
     fn up_clear();
     fn up_copy(bytes: *const u8, length: usize) -> bool;
 }
@@ -19,6 +20,9 @@ pub fn set_lock_seconds(seconds: u64) {
 }
 pub fn touch() {
     unsafe { up_touch() }
+}
+pub fn window_presentation() -> u64 {
+    unsafe { up_window_presentation() }
 }
 pub fn ready_for_touch_id() -> bool {
     unsafe { up_ready_for_touch_id() }

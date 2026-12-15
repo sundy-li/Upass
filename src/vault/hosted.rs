@@ -45,6 +45,14 @@ impl Session {
         buf.extend(&head.bytes);
         write(&self.cache(endpoint)?, &buf, false)
     }
+    /// Only send a conditional GET when the encrypted local vault still equals the last shared head.
+    pub(crate) fn clean_revision(&self, endpoint: &str) -> Result<Option<u64>> {
+        let d = self.disk.as_ref().ok_or(IO)?;
+        Ok(self
+            .base(endpoint)?
+            .filter(|h| h.bytes == d.last)
+            .map(|h| h.rev))
+    }
     pub(crate) fn reconcile(&mut self, endpoint: &str, head: Head) -> Result<Step> {
         let d = self.disk.as_ref().ok_or(IO)?;
         if read(&d.path)? != d.last {

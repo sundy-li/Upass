@@ -51,6 +51,32 @@ private func unseal(_ input: UnsafePointer<UInt8>, _ count: Int, _ out: UnsafeMu
 }
 
 #if os(macOS)
+// Verify the live peer using the kernel audit token (including PID generation), not argv or PID alone.
+@_cdecl("up_cli_verify_peer") public func verifyCLI(_ fd: Int32) -> Bool {
+    var peer = audit_token_t()
+    var len = socklen_t(MemoryLayout.size(ofValue: peer))
+    guard getsockopt(fd, 0, LOCAL_PEERTOKEN, &peer, &len) == 0, len == MemoryLayout.size(ofValue: peer),
+          let hash = Bundle.main.object(forInfoDictionaryKey: "UpassCLIHash") as? String,
+          hash.utf8.count == 40, hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
+    let attrs = [kSecGuestAttributeAudit as String: Data(bytes: &peer, count: Int(len))] as CFDictionary
+    var guest: SecCode?, rule: SecRequirement?
+    let flags = SecCSFlags(rawValue: 0)
+    guard SecCodeCopyGuestWithAttributes(nil, attrs, flags, &guest) == errSecSuccess, let guest,
+          SecRequirementCreateWithString("cdhash H\"\(hash)\"" as CFString, flags, &rule) == errSecSuccess, let rule else { return false }
+    return SecCodeCheckValidity(guest, flags, rule) == errSecSuccess
+}
+// Fresh context for each explicit CLI approval. Never authorize vault unlock this way.
+@_cdecl("up_cli_approve") public func approveCLI(_ message: UnsafePointer<CChar>) -> Bool {
+    guard !Thread.isMainThread else { return false }
+    let context = LAContext()
+    defer { context.invalidate() }
+    let done = DispatchSemaphore(value: 0)
+    var allowed = false
+    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(cString: message)) { ok, _ in
+        allowed = ok; done.signal()
+    }
+    return done.wait(timeout: .now() + 55) == .success && allowed
+}
 // NSH calls from its engine thread, key agreement from a worker. AppKit and
 // the ticket registry are main-queue confined. Never replace the first responder.
 private var nextTicket: UInt64 = 0
