@@ -12,6 +12,12 @@ if [[ $ai == 1 ]]; then
   export MLX_RS_METAL_PATH="$PWD/target/upass-metal-jit" MACOSX_DEPLOYMENT_TARGET=14.0 CMAKE_OSX_DEPLOYMENT_TARGET=14.0
   mkdir -p "$MLX_RS_METAL_PATH"
 fi
+if [[ ${UPASS_VAULT_V3:-0} == 1 ]]; then
+  set -- "$@" --features nsh-app-upass/vault-v3
+fi
+if [[ ${UPASS_PQ_SYNC:-0} == 1 ]]; then
+  set -- "$@" --features nsh-app-upass/pq-sync
+fi
 cargo build --locked --release -p nsh-app-upass -p upass-cli --bins "$@"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/upass-kit.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT

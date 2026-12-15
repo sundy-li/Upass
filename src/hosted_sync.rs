@@ -75,7 +75,7 @@ impl Remote {
             return Err(INVALID_FORMAT);
         }
         Ok(Self {
-            agent: Self::agent(ureq::tls::TlsConfig::default(), Self::tailnet(&u)),
+            agent: Self::agent(ureq::tls::TlsConfig::builder(), Self::tailnet(&u)),
             endpoint: u.into(),
             token,
         })
@@ -94,7 +94,15 @@ impl Remote {
             _ => false,
         }
     }
-    fn agent(tls: ureq::tls::TlsConfig, direct: bool) -> ureq::Agent {
+    fn agent(tls: ureq::tls::TlsConfigBuilder, direct: bool) -> ureq::Agent {
+        #[cfg(feature = "pq-sync")]
+        let tls = {
+            use rustls::crypto::aws_lc_rs;
+            let mut provider = aws_lc_rs::default_provider();
+            provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
+            provider.cipher_suites.retain(|s| s.tls13().is_some());
+            tls.unversioned_rustls_crypto_provider(provider.into())
+        };
         // Environment proxies may ignore macOS Tailscale bypass rules.
         let builder = ureq::Agent::config_builder();
         let builder = if direct { builder.proxy(None) } else { builder };
@@ -103,7 +111,7 @@ impl Remote {
             .max_redirects(0)
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(45)))
-            .tls_config(tls)
+            .tls_config(tls.build())
             .build()
             .into()
     }

@@ -1,7 +1,10 @@
 use super::*;
+#[cfg(feature = "pq-sync")]
+mod hybrid;
 
 #[test]
 fn tailnet_proxy_selection() {
+    // Proxy selection is independent of the cryptographic profile.
     let direct = |host| Remote::tailnet(&url::Url::parse(&format!("https://{host}:8443")).unwrap());
     assert!(direct("mac.tail.TS.NET."));
     assert!(direct("100.64.0.1"));
@@ -84,9 +87,7 @@ fn two_devices_over_https() {
     let pem = std::fs::read(std::env::var_os("UPASS_TEST_CA").unwrap()).unwrap();
     let cert = ureq::tls::Certificate::from_pem(&pem).unwrap();
     remote.agent = Remote::agent(
-        ureq::tls::TlsConfig::builder()
-            .root_certs([cert].into())
-            .build(),
+        ureq::tls::TlsConfig::builder().root_certs([cert].into()),
         true,
     );
     let write = |s: &mut Session, head: Head| {
