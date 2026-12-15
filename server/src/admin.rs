@@ -162,7 +162,7 @@ fn local_management_flow() {
     let (slot, key) = provision(&mut db, None).unwrap();
     let mut body = [0; 60];
     body[..8].copy_from_slice(b"UPASS\x02\r\n");
-    publish(&mut db, &slot, &digest(&key), 0, &body).unwrap();
+    publish(&mut db, &slot, &digest(&key), 0, &body, Some(5)).unwrap();
     let a = Admin {
         addr: DEFAULT.to_string(),
         path,
@@ -203,23 +203,126 @@ fn local_management_flow() {
     let grant = call(json!({"op":"approve","slot":slot,"invite":invite,"code":request["code"]}));
     let list = call(overview.clone());
     assert!(!list.to_string().contains(&key));
+    assert_eq!(list["slots"][0]["items"], 5);
+    assert!(list["slots"][0]["modified"].is_number());
     assert_eq!(list["devices"][0]["id"], grant["id"]);
     call(json!({"op":"revoke","slot":slot,"id":grant["id"]}));
     assert_eq!(call(overview.clone())["devices"], json!([]));
     db.execute_batch("INSERT INTO service_inventory VALUES('fixture','task',1,9999999999,NULL); INSERT INTO service_grants VALUES('fixture',X'00',9999999999)").unwrap();
     call(json!({"op":"withdraw","id":"fixture"}));
     assert!(call(overview.clone())["grants"][0]["revoked"].is_number());
+    let (other, _) = provision(&mut db, None).unwrap();
+    call(json!({"op":"create","slot":slot,"role":"reader"}));
+    let member = add(&db, &slot, &digest("test-reader"), "reader").unwrap();
+    mark(&db, Some(member)).unwrap();
+    let mut delete = json!({"op":"delete-vault","slot":slot,"confirm":"wrong","rev":1});
+    assert!(dispatch(&a, &delete, auth).is_err());
+    delete["confirm"] = json!(slot);
+    delete["rev"] = json!(0);
+    assert!(dispatch(&a, &delete, auth).is_err());
+    assert!(owner(&db, &slot).is_ok());
+    delete["rev"] = json!(1);
+    let result = call(delete.clone());
+    assert!(dispatch(&a, &delete, auth).is_err());
+    assert!(owner(&db, &other).is_ok());
+    assert!(owner(&db, &slot).is_err());
+    for table in ["versions", "members", "device_sync", "invites"] {
+        assert_eq!(
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+    let archive = Connection::open(field(&result, "backup").unwrap()).unwrap();
+    assert_eq!(
+        archive
+            .query_row(
+                "SELECT body FROM versions WHERE slot=? AND rev=1",
+                [&slot],
+                |r| r.get::<_, Vec<u8>>(0)
+            )
+            .unwrap(),
+        body
+    );
     call(json!({"op":"logout"}));
     assert!(dispatch(&a, &overview, auth).is_err());
 }
+// Archive only this slot's encrypted history, never the server's credentials or grants.
+fn delete_vault(db: &mut Connection, path: &std::path::Path, v: &Value) -> Result<Value> {
+    let slot = field(v, "slot")?;
+    if !hex(slot, 32) || field(v, "confirm")? != slot {
+        return Err(Error::Invalid);
+    }
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let (_, head) = owner(&tx, slot)?;
+    if v["rev"].as_i64() != Some(head) {
+        return Err(Error::Conflict);
+    }
+    let dir = path
+        .canonicalize()
+        .map_err(|_| Error::Database)?
+        .with_extension("deleted");
+    std::fs::create_dir_all(&dir).map_err(|_| Error::Database)?;
+    let tmp = tempfile::NamedTempFile::new_in(&dir).map_err(|_| Error::Database)?;
+    let mut archive = Connection::open(tmp.path())?;
+    let out = archive.transaction()?;
+    out.execute_batch("CREATE TABLE versions(slot TEXT,rev INTEGER,body BLOB NOT NULL,PRIMARY KEY(slot,rev)); CREATE TABLE metadata(slot TEXT PRIMARY KEY,head INTEGER,deleted INTEGER);")?;
+    out.execute(
+        "INSERT INTO metadata VALUES(?,?,?)",
+        params![slot, head, now()],
+    )?;
+    {
+        let mut stmt = tx.prepare("SELECT rev,body FROM versions WHERE slot=? ORDER BY rev")?;
+        let mut rows = stmt.query([slot])?;
+        let mut latest = 0;
+        while let Some(row) = rows.next()? {
+            latest = row.get::<_, i64>(0)?;
+            out.execute(
+                "INSERT INTO versions VALUES(?,?,?)",
+                params![slot, latest, row.get::<_, Vec<u8>>(1)?],
+            )?;
+        }
+        if latest != head {
+            return Err(Error::Conflict);
+        }
+    }
+    out.commit()?;
+    drop(archive);
+    let dest = dir.join(format!("{slot}-{}-{}.sqlite", now(), random::<6>()));
+    tmp.persist_noclobber(&dest)
+        .map_err(|_| Error::Database)?
+        .sync_all()
+        .map_err(|_| Error::Database)?;
+    #[cfg(unix)]
+    std::fs::File::open(&dir)
+        .and_then(|f| f.sync_all())
+        .map_err(|_| Error::Database)?;
+    for sql in [
+        "DELETE FROM device_info WHERE id IN (SELECT id FROM members WHERE slot=?)",
+        "DELETE FROM device_sync WHERE id IN (SELECT id FROM members WHERE slot=?)",
+        "DELETE FROM members WHERE slot=?",
+        "DELETE FROM invites WHERE slot=?",
+        "DELETE FROM versions WHERE slot=?",
+        "DELETE FROM vault_stats WHERE slot=?",
+        "DELETE FROM slots WHERE id=?",
+    ] {
+        tx.execute(sql, [slot])?;
+    }
+    tx.commit()?;
+    Ok(json!({"backup":dest}))
+}
 fn action(a: &Admin, op: &str, v: &Value) -> Result<Value> {
     let mut db = db::open(&a.path)?;
+    if op == "delete-vault" {
+        return delete_vault(&mut db, &a.path, v);
+    }
     if op == "overview" {
         let slots = db
-            .prepare("SELECT id,head FROM slots ORDER BY id")?
+            .prepare("SELECT id,head,items,modified FROM slots LEFT JOIN vault_stats ON slot=id AND rev=head ORDER BY id")?
             .query_map([], |r| {
                 let id: String = r.get(0)?;
-                Ok(json!({"id":id,"name":names::lookup(&a.path,&id),"rev":r.get::<_,i64>(1)?}))
+                Ok(json!({"id":id,"name":names::lookup(&a.path,&id),"rev":r.get::<_,i64>(1)?,"items":r.get::<_,Option<i64>>(2)?,"modified":r.get::<_,Option<i64>>(3)?}))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let devices=db.prepare("SELECT m.id,m.slot,m.role,d.name,s.last_sync FROM members m LEFT JOIN device_info d ON d.id=m.id LEFT JOIN device_sync s ON s.id=m.id ORDER BY s.last_sync DESC")?.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"slot":r.get::<_,String>(1)?,"role":r.get::<_,String>(2)?,"name":r.get::<_,Option<String>>(3)?,"last":r.get::<_,Option<i64>>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;

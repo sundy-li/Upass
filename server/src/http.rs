@@ -97,6 +97,10 @@ async fn process(
     let permit = limit
         .try_acquire_owned()
         .map_err(|_| S::SERVICE_UNAVAILABLE)?;
+    let items = header(h, "x-upass-items")
+        .map(|s| s.parse::<u32>().map_err(|_| S::BAD_REQUEST))
+        .transpose()?;
+    let backfill = !service && op.is_none() && p.method == "POST" && items.is_some();
     let mut parent = None;
     let bytes = if op.is_some() || (!service && p.method == "PUT") {
         let len = header(h, "content-length")
@@ -136,6 +140,14 @@ async fn process(
             return Err(S::BAD_REQUEST);
         }
         data
+    } else if backfill {
+        parent = Some(
+            header(h, "x-upass-revision")
+                .and_then(|s| s.parse::<i64>().ok())
+                .filter(|n| *n > 0)
+                .ok_or(S::BAD_REQUEST)?,
+        );
+        Bytes::new()
     } else if p.method == "GET" {
         Bytes::new()
     } else {
@@ -176,13 +188,24 @@ async fn process(
             return Ok(([("content-type", "application/json")], data.to_string()).into_response());
         }
         if let Some(parent) = parent {
-            let n = publish(&mut db, &slot, &auth, parent, &bytes)?;
-            return Ok(reply(S::NO_CONTENT, Some(n), vec![]));
+            if backfill {
+                let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                let (head,write,_)=access(&tx,&slot,&auth)?;
+                if !write{return Err(Error::ReadOnly)}
+                if head!=parent{return Err(Error::Conflict)}
+                tx.execute("INSERT INTO vault_stats(slot,rev,items) VALUES(?,?,?) ON CONFLICT(slot) DO UPDATE SET items=excluded.items WHERE vault_stats.rev=excluded.rev AND vault_stats.items IS NULL",params![slot,head,items])?;
+                tx.commit()?;
+                return Ok(reply(S::NO_CONTENT,Some(head),vec![]))
+            }
+            let (n,modified) = publish(&mut db, &slot, &auth, parent, &bytes,items)?;
+            let mut response=reply(S::NO_CONTENT, Some(n), vec![]);
+            response.headers_mut().insert("x-upass-modified",modified.into());
+            return Ok(response);
         }
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let (head, _, id) = access(&tx, &slot, &auth)?;
         mark(&tx, id)?;
-        let response = if head == 0 {
+        let mut response = if head == 0 {
             reply(S::NO_CONTENT, Some(0), vec![])
         } else if conditional == Some(format!("\"{head}\"")) {
             reply(S::NOT_MODIFIED, Some(head), vec![])
@@ -194,6 +217,9 @@ async fn process(
             )?;
             reply(S::OK, Some(head), data)
         };
+        let (items,modified)=tx.query_row("SELECT items,modified FROM vault_stats WHERE slot=? AND rev=?",params![slot,head],|r|Ok((r.get::<_,Option<u32>>(0)?,r.get::<_,Option<i64>>(1)?))).optional()?.unwrap_or_default();
+        if let Some(time)=modified {response.headers_mut().insert("x-upass-modified",time.into());}
+        if head>0 && items.is_none(){response.headers_mut().insert("x-upass-needs-count","1".parse().unwrap());}
         tx.commit()?;
         Ok(response)
     })

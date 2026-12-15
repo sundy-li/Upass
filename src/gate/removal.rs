@@ -72,9 +72,12 @@ pub(super) fn form(st: Store, selected: Signal<Option<String>>, name: String) ->
                     if st.vault_name.get_untracked() == name {
                         st.vault_name.set(crate::library::PERSONAL.to_owned());
                     }
-                    if st.prefs.with_untracked(|p| p.last_vault == name) {
-                        st.set_pref(|p| p.last_vault.clear());
-                    }
+                    st.set_pref(|p| {
+                        if p.last_vault == name {
+                            p.last_vault.clear()
+                        }
+                        p.vault_aliases.remove(&name);
+                    });
                     st.say("已删除本机保管库文件。服务器和其他设备未更改。");
                 }
                 Err(e) => {

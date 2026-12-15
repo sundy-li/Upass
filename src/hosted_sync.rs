@@ -6,7 +6,7 @@ use crate::{
     transfer::Ticket,
     ui::*,
     vault::{
-        hosted::{Head, Merge, Step},
+        hosted::{Head, Info, Merge, Step, Upload},
         sync_pairing::{LOAD_ERROR, Pairing, SAVE_ERROR},
     },
 };
@@ -44,6 +44,40 @@ fn check_download_status(status: u16) -> Result<()> {
         300..=399 => Err("服务器要求重定向。为保护令牌，请直接填写最终的 HTTPS 同步地址。"),
         _ => Err(BAD_RESPONSE),
     }
+}
+fn report(st: Store, info: Info, upload: bool) {
+    let d = info.delta;
+    let modified = info
+        .modified
+        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+        .map(|t| {
+            t.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        })
+        .unwrap_or_else(|| "—".into());
+    let summary = if english() {
+        format!(
+            "{} v{} · {} items · {} added, {} updated, {} deleted\nVersion time: {modified}",
+            if upload { "Uploaded" } else { "Synced" },
+            info.rev,
+            d.total,
+            d.added,
+            d.changed,
+            d.deleted
+        )
+    } else {
+        format!(
+            "{} v{} · 共 {} 条 · 新增 {} · 修改 {} · 删除 {}\n版本时间：{modified}",
+            if upload { "已上传" } else { "已同步" },
+            info.rev,
+            d.total,
+            d.added,
+            d.changed,
+            d.deleted
+        )
+    };
+    st.sync_summary.set(summary);
 }
 struct Remote {
     agent: ureq::Agent,
@@ -150,22 +184,56 @@ impl Remote {
         check_download_status(res.status().as_u16())?;
         let rev = revision(res.headers().get("ETag").and_then(|h| h.to_str().ok()))?;
         match (res.status().as_u16(), rev) {
-            (204, 0) => Ok(Some(Head { rev, bytes: vec![] })),
+            (204, 0) => Ok(Some(Head {
+                rev,
+                info: Info::default(),
+                bytes: vec![],
+            })),
             (200, 1..) => {
                 let total = res.body().content_length();
                 let bytes = read_snapshot(res.body_mut().as_reader(), total, report)?;
                 if !crate::vault::has_vault_header(&bytes) {
                     return Err("无法识别保管库格式，文件未被更改。");
                 }
-                Ok(Some(Head { rev, bytes }))
+                let info = Info {
+                    rev,
+                    modified: res
+                        .headers()
+                        .get("x-upass-modified")
+                        .and_then(|v| v.to_str().ok()?.parse().ok()),
+                    needs_count: res.headers().contains_key("x-upass-needs-count"),
+                    ..Default::default()
+                };
+                Ok(Some(Head { rev, info, bytes }))
             }
             _ => Err(BAD_RESPONSE),
         }
     }
-    fn push(&self, parent: u64, bytes: Vec<u8>) -> Result<Head> {
+    fn backfill(&self, info: Info) {
+        if !info.needs_count {
+            return;
+        }
+        let agent = self.agent.clone();
+        let url = self.endpoint.clone();
+        let token = self.token.clone();
+        spawn(async move {
+            let _ = blocking(move || {
+                let _ = agent
+                    .post(url)
+                    .header("Authorization", format!("Bearer {}", *token))
+                    .header("X-Upass-Revision", info.rev.to_string())
+                    .header("X-Upass-Items", info.delta.total.to_string())
+                    .send_empty();
+            })
+            .await;
+        });
+    }
+    fn push(&self, parent: u64, upload: Upload) -> Result<Head> {
+        let Upload { bytes, delta } = upload;
         let res = self
             .agent
             .put(&self.endpoint)
+            .header("X-Upass-Items", delta.total.to_string())
             .header("Authorization", format!("Bearer {}", *self.token))
             .header("If-Match", format!("\"{parent}\""))
             .content_type("application/octet-stream")
@@ -181,7 +249,16 @@ impl Remote {
         if res.status().as_u16() != 204 || Some(rev) != parent.checked_add(1) {
             return Err(NET);
         }
-        Ok(Head { rev, bytes })
+        let info = Info {
+            rev,
+            modified: res
+                .headers()
+                .get("x-upass-modified")
+                .and_then(|v| v.to_str().ok()?.parse().ok()),
+            delta,
+            needs_count: false,
+        };
+        Ok(Head { rev, info, bytes })
     }
 }
 const MAX_SNAPSHOT: usize = 16 * 1024 * 1024;
@@ -345,14 +422,21 @@ pub(crate) fn automatic_tick(st: Store) {
                 return Ok(());
             }
             match next.unwrap() {
-                Step::Done(_) => {}
+                Step::Done(info) => {
+                    report(st, info, false);
+                    remote.backfill(info);
+                    st.say(&st.sync_summary.get_untracked());
+                }
                 Step::Push(parent, bytes) => {
                     let stamp = Ticket::capture(st);
                     let head = blocking(move || remote.push(parent, bytes))
                         .await
                         .map_err(|_| NET)??;
                     if stamp.valid(st) {
-                        st.change(|s| s.remember(&p.endpoint, &head));
+                        if st.change(|s| s.remember(&p.endpoint, &head)) {
+                            report(st, head.info, true);
+                            st.say(&st.sync_summary.get_untracked());
+                        }
                     }
                 }
                 Step::Merge(_) => {
@@ -510,11 +594,15 @@ pub(crate) fn tools(st: Store) -> View {
                 Ok(())
             };
             match step.unwrap() {
-                Step::Done(m) => st.say(
-                    remember_connection(remote.into_pairing())
-                        .err()
-                        .unwrap_or(m),
-                ),
+                Step::Done(info) => {
+                    report(st, info, false);
+                    remote.backfill(info);
+                    st.say(
+                        remember_connection(remote.into_pairing())
+                            .err()
+                            .unwrap_or("Vault is up to date."),
+                    );
+                }
                 Step::Merge(plan) => {
                     if let Some(p) = previous.as_ref().filter(|p| p.automatic) {
                         let mut paused = (**p).clone();
@@ -547,6 +635,7 @@ pub(crate) fn tools(st: Store) -> View {
                     match result {
                         Ok(Ok((connection, head))) => {
                             if st.change(|s| s.remember(&connection.endpoint, &head)) {
+                                report(st, head.info, true);
                                 st.say(
                                     remember_connection(connection)
                                         .err()
@@ -609,6 +698,7 @@ pub(crate) fn tools(st: Store) -> View {
                     return;
                 }
                 if st.change(|s| s.forget_pairing()) {
+                    st.sync_summary.set(String::new());
                     pending.set(None);
                     url.set(String::new());
                     paired.set(None);
@@ -630,6 +720,10 @@ pub(crate) fn tools(st: Store) -> View {
                 busy.get() || url.with(|s| pair::is_invite(s))
             })),
         )
+        .child(when(
+            move || !st.sync_summary.get().is_empty(),
+            move || label(move || st.sync_summary.get(), 14., GREEN),
+        ))
         .child(review)
 }
 

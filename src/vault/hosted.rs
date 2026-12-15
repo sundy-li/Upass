@@ -4,7 +4,52 @@ use crate::model::Entry;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Delta {
+    pub added: usize,
+    pub deleted: usize,
+    pub changed: usize,
+    pub total: usize,
+}
+impl Delta {
+    pub fn between(before: &Records, after: &Records) -> Self {
+        fn live(r: &Records) -> BTreeMap<u64, &Entry> {
+            r.entries
+                .iter()
+                .filter(|e| !e.trashed)
+                .map(|e| (e.id, e))
+                .collect()
+        }
+        let mut old = live(before);
+        let current = live(after);
+        let mut diff = Self {
+            total: current.len(),
+            ..Default::default()
+        };
+        for (id, e) in current {
+            match old.remove(&id) {
+                None => diff.added += 1,
+                Some(prev) if prev != e => diff.changed += 1,
+                _ => {}
+            }
+        }
+        diff.deleted = old.len();
+        diff
+    }
+}
+pub(crate) struct Upload {
+    pub bytes: Vec<u8>,
+    pub delta: Delta,
+}
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Info {
+    pub rev: u64,
+    pub modified: Option<i64>,
+    pub needs_count: bool,
+    pub delta: Delta,
+}
 pub(crate) struct Head {
+    pub info: Info,
     pub rev: u64,
     pub bytes: Vec<u8>,
 }
@@ -36,6 +81,10 @@ impl Session {
         }
         Ok(Some(Head {
             rev,
+            info: Info {
+                rev,
+                ..Default::default()
+            },
             bytes: buf.split_off(8),
         }))
     }
@@ -68,22 +117,39 @@ impl Session {
             if !head.bytes.is_empty() {
                 return Err(BAD);
             }
-            return Ok(Step::Push(0, d.last.clone()));
+            return Ok(Step::Push(
+                0,
+                Upload {
+                    bytes: d.last.clone(),
+                    delta: Delta::between(&Records::default(), &self.data),
+                },
+            ));
         }
         let remote = d.authenticate(&head.bytes).map_err(|_| KEY)?;
         if d.last == head.bytes {
             self.remember(endpoint, &head)?;
-            return Ok(Step::Done("Vault is up to date."));
+            return Ok(Step::Done(Info {
+                delta: Delta {
+                    total: self.data.entries.iter().filter(|e| !e.trashed).count(),
+                    ..Default::default()
+                },
+                ..head.info
+            }));
         }
         let base = base.ok_or("No common base. Restore the server copy into a new local vault, or use a new server slot.")?;
         if base.bytes == head.bytes {
-            return Ok(Step::Push(head.rev, d.last.clone()));
+            return Ok(Step::Push(
+                head.rev,
+                Upload {
+                    bytes: d.last.clone(),
+                    delta: Delta::between(&remote, &self.data),
+                },
+            ));
         }
         if base.bytes == d.last {
+            let delta = Delta::between(&self.data, &remote);
             self.install_remote(endpoint, &head, remote)?;
-            return Ok(Step::Done(
-                "Downloaded and authenticated the new version. Previous copy backed up.",
-            ));
+            return Ok(Step::Done(Info { delta, ..head.info }));
         }
         let ancestor = d.authenticate(&base.bytes)?;
         Ok(Step::Merge(Box::new(Merge::new(
@@ -128,8 +194,8 @@ impl Session {
     }
 }
 pub(crate) enum Step {
-    Done(&'static str),
-    Push(u64, Vec<u8>),
+    Done(Info),
+    Push(u64, Upload),
     Merge(Box<Merge>),
 }
 

@@ -454,11 +454,95 @@ pub fn settings(st: Store) -> impl IntoElement {
             .and_then(|r| crate::library::path(&r, &st.vault_name.get_untracked()))
             .ok()
             .map(|p| p.join("personal.upass"));
+        let key = st.vault_name.get_untracked();
+        let alias = signal(
+            st.prefs
+                .get_untracked()
+                .vault_aliases
+                .get(&key)
+                .cloned()
+                .unwrap_or_default(),
+        );
+        let save_alias = move || {
+            let key = st.vault_name.get_untracked();
+            let next = alias.get_untracked().trim().to_owned();
+            if !next.is_empty() {
+                if let Err(e) = crate::library::validate(&next) {
+                    st.say(e);
+                    return;
+                }
+                let Ok(root) = st.root.get_untracked() else {
+                    return;
+                };
+                if crate::library::names(&root)
+                    .iter()
+                    .any(|n| n != &key && (n == &next || crate::library::display_name(n) == next))
+                {
+                    st.say(if english() {
+                        "Vault name already in use."
+                    } else {
+                        "本机已有同名保管库。"
+                    });
+                    return;
+                }
+            }
+            st.set_pref(|p| {
+                if next.is_empty() || next == key {
+                    p.vault_aliases.remove(&key);
+                } else {
+                    p.vault_aliases.insert(key.clone(), next.clone());
+                }
+            });
+            if st
+                .prefs
+                .get_untracked()
+                .vault_aliases
+                .get(&key)
+                .map_or(next.is_empty() || next == key, |v| v == &next)
+            {
+                st.say(if english() {
+                    "Local name saved."
+                } else {
+                    "本机显示名已保存。"
+                });
+            }
+        };
         card()
-            .child(title(
-                crate::library::display_name(&st.vault_name.get_untracked()).to_owned(),
-                19.,
+            .child(title(crate::library::display_name(&key), 19.))
+            .child(label(
+                if english() {
+                    format!("Local display name only · Original: {key} · Clear to reset")
+                } else {
+                    format!("仅本机显示 · 原库名：{key} · 留空恢复原名")
+                },
+                13.,
+                MUTED,
             ))
+            .child(
+                row()
+                    .child(
+                        field(
+                            if english() {
+                                "Local display name"
+                            } else {
+                                "本机显示名"
+                            },
+                            alias,
+                            false,
+                        )
+                        .flex_1()
+                        .on_submit(move |_: &str| save_alias()),
+                    )
+                    .child(action(
+                        if english() {
+                            "Save name"
+                        } else {
+                            "保存名称"
+                        },
+                        false,
+                        save_alias,
+                    )),
+            )
             .child(
                 row()
                     .when(cfg!(target_os = "macos"), |v| {

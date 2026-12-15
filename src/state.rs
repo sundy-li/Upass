@@ -79,6 +79,7 @@ pub struct Store {
     pub sync_work: Signal<bool>,
     pub tag_target: Signal<String>,
     pub message: Signal<String>,
+    pub sync_summary: Signal<String>,
 }
 impl Store {
     pub fn new() -> Self {
@@ -123,6 +124,7 @@ impl Store {
             sync_work: signal(false),
             tag_target: signal(String::new()),
             message: signal(String::new()),
+            sync_summary: signal(String::new()),
         }
     }
     pub fn set_pref(self, edit: impl FnOnce(&mut crate::preferences::Prefs)) {
@@ -142,6 +144,7 @@ impl Store {
         }
     }
     pub fn begin(self, s: Session) {
+        self.sync_summary.set(String::new());
         #[cfg(target_os = "macos")]
         self.proxy.set(None);
         self.bridge.set(None);
@@ -200,6 +203,7 @@ impl Store {
         }
     }
     pub fn lock(self) {
+        self.sync_summary.set(String::new());
         #[cfg(target_os = "macos")]
         self.proxy.set(None);
         self.choosing_vault.set(false);

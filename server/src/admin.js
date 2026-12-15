@@ -79,13 +79,20 @@ async function refresh() {
   for (const id of ["slots", "members", "inventory"]) $(id).replaceChildren();
   const name = (s) => s.name || "未关联名称";
   for (const s of d.slots) {
-    const buttons = [button("修改别名", () => rename(s))];
+    const buttons = [
+      button("修改别名", () => rename(s)),
+      button(
+        "删除",
+        () => deleteVault(s, d.devices.filter((m) => m.slot === s.id).length),
+        "danger",
+      ),
+    ];
     if (s.rev && d.base)
       buttons.push(button("扫码配对", () => pair(s, d.base), "primary"));
     row(
       "slots",
       name(s),
-      `${s.rev ? "v" + s.rev : "等待首次上传"} · ${d.devices.filter((m) => m.slot === s.id).length} 台独立设备`,
+      `${s.rev ? "v" + s.rev : "等待首次上传"} · ${s.items ?? (s.rev ? "—" : 0)} 条记录 · 最后修改 ${date(s.modified)} · ${d.devices.filter((m) => m.slot === s.id).length} 台独立设备`,
       s.id,
       ...buttons,
     );
@@ -125,6 +132,36 @@ function show(title, action, fn, ...nodes) {
   $("submit").hidden = false;
   submitAction = fn;
   if (!modal.open) modal.showModal();
+}
+function deleteVault(s, count) {
+  const label = el("label", "输入上方完整库 ID 确认删除");
+  const input = el("input", "");
+  input.required = true;
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.pattern = "[a-f0-9]{32}";
+  label.append(input);
+  show(
+    "删除服务器保管库？",
+    "备份并删除",
+    async () => {
+      if (input.value !== s.id) throw Error("库 ID 不一致，请重新核对。");
+      const result = await api("delete-vault", {
+        slot: s.id,
+        confirm: input.value,
+        rev: s.rev,
+      });
+      return `已删除服务器保管库。加密快照备份：${result.backup}`;
+    },
+    el("strong", `${s.name || "未关联名称"} · v${s.rev}`),
+    el("code", s.id),
+    el(
+      "p",
+      `服务器将先备份，再移除此库及其历史版本、${count} 个设备授权和未完成的邀请。所有设备将停止同步，已下载的本地数据不受影响。`,
+    ),
+    label,
+  );
+  $("submit").className = "delete-confirm";
 }
 function rename(s) {
   const input = el("input", "");
@@ -243,6 +280,7 @@ modal.onclose = () => {
   if (active) api("cancel", active).catch(() => {});
   active = null;
   submitAction = null;
+  $("submit").className = "primary";
   $("content").replaceChildren();
 };
 $("cancel").onclick = () => modal.close();
@@ -252,12 +290,16 @@ $("editor").onsubmit = async (e) => {
   const approved = !!active;
   $("submit").disabled = true;
   try {
-    if ((await submitAction()) !== false) {
+    const result = await submitAction();
+    if (result !== false) {
       modal.close();
       await refresh();
-      $("notice").textContent = approved
-        ? "已批准连接，请在新设备下载加密快照。"
-        : "操作已完成。";
+      $("notice").textContent =
+        typeof result === "string"
+          ? result
+          : approved
+            ? "已批准连接，请在新设备下载加密快照。"
+            : "操作已完成。";
     }
   } catch (err) {
     $(modal.open ? "error" : "notice").textContent = err.message;

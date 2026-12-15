@@ -43,6 +43,7 @@ with tempfile.TemporaryDirectory() as directory:
             server.shutdown()
     with sqlite3.connect(os.environ['UPASS_DB']) as db:
         assert db.execute('SELECT count(*) FROM versions').fetchone()[0] == 3
+        assert db.execute('SELECT rev,items,modified>0 FROM vault_stats').fetchone() == (3,2,1)
         for body, in db.execute('SELECT body FROM versions'):
             assert body.startswith(b'UPASS\x02\r\n')
     raw = (tmp/'vaults.db').read_bytes()

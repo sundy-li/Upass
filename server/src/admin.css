@@ -90,6 +90,11 @@ button {
 button:hover {
   border-color: #198063;
 }
+button.delete-confirm {
+  background: #a53123;
+  color: white;
+  border-color: #a53123;
+}
 button:disabled {
   opacity: 0.5;
   cursor: wait;

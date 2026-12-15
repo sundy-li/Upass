@@ -62,6 +62,7 @@ impl AutoLock {
 #[serde(default)]
 pub struct Prefs {
     pub last_vault: String,
+    pub vault_aliases: std::collections::BTreeMap<String, String>,
     pub auto_lock: AutoLock,
     pub mode: Mode,
     pub light: Light,
@@ -221,6 +222,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let p = Prefs {
+            vault_aliases: [("Original".to_owned(), "本机显示".to_owned())].into(),
             mode: Mode::Dark,
             dark: Dark::Nord,
             auto_lock: AutoLock::UntilQuit,

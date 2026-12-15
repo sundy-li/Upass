@@ -6,12 +6,18 @@ use std::{
 };
 pub const PERSONAL: &str = "私人保管库";
 /// Localize only the built-in vault identifier, not user-defined names or paths.
-pub fn display_name(name: &str) -> &str {
-    if name == PERSONAL {
-        crate::i18n::tr(PERSONAL)
-    } else {
-        name
-    }
+pub fn display_name(name: &str) -> String {
+    crate::preferences::current()
+        .vault_aliases
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| {
+            if name == PERSONAL {
+                crate::i18n::tr(PERSONAL).to_owned()
+            } else {
+                name.to_owned()
+            }
+        })
 }
 pub fn validate(name: &str) -> Result<()> {
     #[cfg(windows)]

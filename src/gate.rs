@@ -593,7 +593,7 @@ pub fn gate(st: Store) -> impl IntoElement {
                         if english() {
                             format!("Current: {}", crate::library::display_name(&vault_name))
                         } else {
-                            format!("当前：{vault_name}")
+                            format!("当前：{}", crate::library::display_name(&vault_name))
                         },
                         12.,
                         MUTED,

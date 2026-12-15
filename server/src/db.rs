@@ -134,7 +134,8 @@ pub fn publish(
     auth: &[u8],
     parent: i64,
     body: &[u8],
-) -> Result<i64> {
+    items: Option<u32>,
+) -> Result<(i64, i64)> {
     if !(52..=16 * 1024 * 1024).contains(&body.len())
         || !(body.starts_with(b"UPASS\x01\r\n") || body.starts_with(b"UPASS\x02\r\n"))
     {
@@ -164,13 +165,18 @@ pub fn publish(
         params![slot, rev, body],
     )?;
     tx.execute("UPDATE slots SET head=? WHERE id=?", params![rev, slot])?;
+    let modified = now();
+    tx.execute(
+        "INSERT OR REPLACE INTO vault_stats(slot,rev,items,modified) VALUES(?,?,?,?)",
+        params![slot, rev, items, modified],
+    )?;
     tx.execute(
         "DELETE FROM versions WHERE slot=? AND rev<=?",
         params![slot, rev - 16],
     )?;
     mark(&tx, id)?;
     tx.commit()?;
-    Ok(rev)
+    Ok((rev, modified))
 }
 #[test]
 fn snapshot_history_and_permissions() {
@@ -182,19 +188,22 @@ fn snapshot_history_and_permissions() {
     let mut body = [0; 60];
     body[..8].copy_from_slice(b"UPASS\x02\r\n");
     assert!(matches!(
-        publish(&mut db, &slot, &reader, 0, &body),
+        publish(&mut db, &slot, &reader, 0, &body, None),
         Err(Error::ReadOnly)
     ));
     for i in 0..20 {
-        assert_eq!(publish(&mut db, &slot, &auth, i, &body).unwrap(), i + 1)
+        assert_eq!(
+            publish(&mut db, &slot, &auth, i, &body, Some(3)).unwrap().0,
+            i + 1
+        )
     }
     assert!(matches!(
-        publish(&mut db, &slot, &auth, 0, &body),
+        publish(&mut db, &slot, &auth, 0, &body, None),
         Err(Error::Conflict)
     ));
     body[8] = 1;
     assert!(matches!(
-        publish(&mut db, &slot, &auth, 20, &body),
+        publish(&mut db, &slot, &auth, 20, &body, None),
         Err(Error::Conflict)
     ));
     assert_eq!(

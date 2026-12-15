@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn active_item_counts() {
+    use crate::{
+        model::{Entry, Kind, Records},
+        vault::hosted::Delta,
+    };
+    let mut a = Records::default();
+    a.entries = vec![
+        Entry::blank(Kind::Login),
+        Entry::blank(Kind::Login),
+        Entry::blank(Kind::Login),
+    ];
+    a.entries[2].trashed = true;
+    let mut b = a.clone();
+    b.entries[0].trashed = true;
+    b.entries[1].title = "Edited".into();
+    b.entries[2].trashed = false;
+    assert_eq!(
+        Delta::between(&a, &b),
+        Delta {
+            added: 1,
+            deleted: 1,
+            changed: 1,
+            total: 2
+        }
+    );
+    b.entries.reverse();
+    assert_eq!(
+        Delta::between(&b, &b),
+        Delta {
+            total: 2,
+            ..Default::default()
+        }
+    );
+}
+#[test]
 fn tailnet_proxy_selection() {
     let direct = |host| Remote::tailnet(&url::Url::parse(&format!("https://{host}:8443")).unwrap());
     assert!(direct("mac.tail.TS.NET."));
@@ -107,6 +142,8 @@ fn two_devices_over_https() {
     entry.secret = "never-on-server-fixture".into();
     alice.transact(|r| r.put(entry)).unwrap();
     let first = write(&mut alice, remote.get().unwrap());
+    assert_eq!(first.info.delta.added, 1);
+    assert!(first.info.modified.is_some());
     super::pair::verify_pairing(&remote);
     let bob = Session::restore_bytes(b.path(), first.bytes.clone(), pass).unwrap();
     bob.remember(&endpoint, &first).unwrap();
@@ -154,10 +191,19 @@ fn two_devices_over_https() {
     assert_eq!(bob.data.entries.len(), 2);
     assert!(b.path().join("before-hosted-sync.upass").is_file());
     write(&mut bob, remote.get().unwrap());
-    assert!(matches!(
-        alice.reconcile(&endpoint, remote.get().unwrap()).unwrap(),
-        Step::Done(_)
-    ));
+    let Step::Done(info) = alice.reconcile(&endpoint, remote.get().unwrap()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        (
+            info.delta.added,
+            info.delta.changed,
+            info.delta.deleted,
+            info.delta.total
+        ),
+        (1, 0, 0, 2)
+    );
+    assert!(info.modified.is_some() && !info.needs_count);
     assert_eq!(alice.data.entries.len(), 2);
     assert!(alice.reconcile(&endpoint, first).is_err()); // rollback
     let mut corrupt = remote.get().unwrap();

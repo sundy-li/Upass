@@ -33,7 +33,7 @@ def app(env,start):
             try:
                 socket.create_connection(('127.0.0.1',port),timeout=1).close(); break
             except OSError: time.sleep(.02)
-    headers={k[5:].replace('_','-'):v for k,v in env.items() if k in ('HTTP_AUTHORIZATION','HTTP_IF_MATCH','HTTP_IF_NONE_MATCH')}
+    headers={k[5:].replace('_','-'):v for k,v in env.items() if k in ('HTTP_AUTHORIZATION','HTTP_IF_MATCH','HTTP_IF_NONE_MATCH','HTTP_X_UPASS_ITEMS','HTTP_X_UPASS_REVISION')}
     if env.get('CONTENT_TYPE'): headers['Content-Type']=env['CONTENT_TYPE']
     size=int(env.get('CONTENT_LENGTH') or 0)
     c=http.client.HTTPConnection('127.0.0.1',port,timeout=15)

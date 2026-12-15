@@ -162,9 +162,23 @@ pub fn manage(action: Management, path: &Path, base: Option<String>) -> Run {
             );
         }
         Vaults => {
+            use rusqlite::OptionalExtension;
+            let mut stats=db.prepare("SELECT items,datetime(modified,'unixepoch','localtime') FROM vault_stats WHERE slot=? AND rev=?")?;
             for (i, (id, head)) in slots.iter().enumerate() {
+                let (items, modified) = stats
+                    .query_row(params![id, head], |r| {
+                        Ok((r.get::<_, Option<u32>>(0)?, r.get::<_, Option<String>>(1)?))
+                    })
+                    .optional()?
+                    .unwrap_or_default();
+                let count = if *head == 0 {
+                    "0".into()
+                } else {
+                    items.map_or_else(|| "—".into(), |n| n.to_string())
+                };
+                let time = modified.as_deref().unwrap_or("—");
                 println!(
-                    "{} · {id} · v{head} {}",
+                    "{} · {id} · v{head} · {count} 条记录 · 最后修改 {time} {}",
                     label(i),
                     if *head == 0 { "（尚未上传）" } else { "" }
                 )
