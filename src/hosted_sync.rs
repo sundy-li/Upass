@@ -101,6 +101,16 @@ impl Remote {
             let mut provider = aws_lc_rs::default_provider();
             provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
             provider.cipher_suites.retain(|s| s.tls13().is_some());
+            #[cfg(feature = "pq-signatures")]
+            {
+                use webpki::aws_lc_rs::ML_DSA_65;
+                static ALGORITHMS: rustls::crypto::WebPkiSupportedAlgorithms =
+                    rustls::crypto::WebPkiSupportedAlgorithms {
+                        all: &[ML_DSA_65],
+                        mapping: &[(rustls::SignatureScheme::ML_DSA_65, &[ML_DSA_65])],
+                    };
+                provider.signature_verification_algorithms = ALGORITHMS;
+            }
             tls.unversioned_rustls_crypto_provider(provider.into())
         };
         // Environment proxies may ignore macOS Tailscale bypass rules.

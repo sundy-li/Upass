@@ -15,7 +15,9 @@ fi
 if [[ ${UPASS_VAULT_V3:-0} == 1 ]]; then
   set -- "$@" --features nsh-app-upass/vault-v3
 fi
-if [[ ${UPASS_PQ_SYNC:-0} == 1 ]]; then
+if [[ ${UPASS_PQ_SIGNATURES:-0} == 1 ]]; then
+  set -- "$@" --features nsh-app-upass/pq-signatures
+elif [[ ${UPASS_PQ_SYNC:-0} == 1 ]]; then
   set -- "$@" --features nsh-app-upass/pq-sync
 fi
 cargo build --locked --release -p nsh-app-upass -p upass-cli --bins "$@"

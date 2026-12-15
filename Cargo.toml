@@ -13,6 +13,7 @@ default = []
 local-ai = ["dep:mlx-rs", "dep:regex", "dep:futures-channel"]
 vault-v3 = []
 pq-sync = ["dep:rustls"]
+pq-signatures = ["pq-sync", "dep:webpki"]
 
 [dependencies]
 nsh-core = "=0.5.1"
@@ -34,6 +35,7 @@ tempfile = "3"
 sha1 = "0.10"
 sha2 = "0.10"
 url = "2.5.9"
+webpki = { package = "rustls-webpki", version = "=0.103.17", optional = true, default-features = false, features = ["aws-lc-rs"] }
 rustls = { version = "=0.23.46", optional = true, default-features = false, features = ["std", "aws_lc_rs"] }
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 hmac = "0.12"

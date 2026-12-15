@@ -79,6 +79,8 @@ fn hybrid_tls() {
                 tls = tls.root_certs([ureq::tls::Certificate::from_pem(&pem).unwrap()].into());
             }
             let result = Remote::agent(tls, true).get(endpoint.as_str()).call();
+            let expected =
+                expected && (!cfg!(feature = "pq-signatures") || algorithm == "ML-DSA-65");
             assert_eq!(result.is_ok(), expected, "{algorithm}: {result:?}");
             assert_eq!(server.join().unwrap().is_ok(), expected);
         }
