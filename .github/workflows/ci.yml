@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Publish a preview from main after verification (e.g. 0.4.1); leave blank for CI only'
+        description: 'Publish after verification (e.g. 0.5.0-preview.2); leave blank for CI only'
         required: false
         type: string
 
@@ -144,7 +144,12 @@ jobs:
           VERSION: ${{ inputs.release_version }}
         run: |
           set -euo pipefail
-          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[1-9][0-9]*)?$ ]]
+          TAG="v$VERSION"
+          NOTES="$GITHUB_WORKSPACE/docs/releases/$VERSION.md"
+          test -s "$NOTES"
+          TITLE="Upass $VERSION"
+          VERSION="${VERSION%%-*}"
           test "$VERSION" = "$(jq -r .version nsh.json)"
           test "$VERSION" = "$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[0].version')"
           cd packages
@@ -153,6 +158,6 @@ jobs:
           mv Upass-ios-unsigned.zip "Upass-$VERSION-ios-unsigned.zip"
           assets=("Upass-$VERSION-macOS-arm64.zip" "Upass-$VERSION-windows-x64.zip" "Upass-$VERSION-ios-unsigned.zip" "Upass-$VERSION-arm64-v8a-debug.apk" field-label-v1.upmodel)
           sha256sum "${assets[@]}" > SHA256SUMS
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease --title "Upass $VERSION preview" \
-            --notes 'The macOS build is ad-hoc signed and not notarized. The iOS app is unsigned; the Android APK is debug-signed. Check SHA256SUMS before installing. Keep an independent backup of your vault.' \
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --title "$TITLE" \
+            --notes-file "$NOTES" \
             "${assets[@]}" "Upass-$VERSION-macOS-arm64.zip.sha256" SHA256SUMS

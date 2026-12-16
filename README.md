@@ -16,6 +16,8 @@
 
 ## Install and try it
 
+[0.5.0 Preview 2 (build 36) upgrade notes](docs/releases/0.5.0-preview.2.md) · [Self-hosting and CLI](docs/CLI.md). Back up before upgrading. Existing fields default to Private; previously issued grants are not automatically revoked.
+
 1. **Apple Silicon Mac, macOS 14+:** Download the macOS ZIP from [Releases](https://github.com/sundy-li/Upass/releases), unzip it and open `Upass.app`. The preview is ad-hoc signed, not notarized. For other platforms, see the [platform guide](docs/en/build.md).
 2. If the app opens in Chinese, open Settings (`⌘,` on Mac) and select **English** under **Language**. On the welcome screen, select **Try demo vault** to explore with sample logins. Demo changes are not saved.
 3. Create your own vault with a master password of at least 12 characters. Add and save a test login, press `⌘L` on Mac, then unlock it again. There is no password reset service; keep an independent encrypted backup.

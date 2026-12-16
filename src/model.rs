@@ -83,6 +83,29 @@ pub struct CustomField {
     pub name: String,
     pub value: String,
 }
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    #[default]
+    Private,
+    Local,
+    Shareable,
+    ProxyOnly,
+}
+impl Access {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Private => "仅个人",
+            Self::Local => "本机 CLI",
+            Self::Shareable => "可授权给 CI",
+            Self::ProxyOnly => "仅代理",
+        }
+    }
+    pub fn permits(self, requested: Self) -> bool {
+        self != Self::Private
+            && (self == requested || (self == Self::Shareable && requested == Self::Local))
+    }
+}
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct Entry {
     pub id: u64,
@@ -97,6 +120,9 @@ pub struct Entry {
     pub notes: String,
     #[serde(default)]
     pub custom: Vec<CustomField>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[zeroize(skip)]
+    pub automation: std::collections::BTreeMap<String, Access>,
     pub favorite: bool,
     pub trashed: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -191,7 +217,30 @@ impl Entry {
     pub fn active(&self) -> bool {
         !self.trashed && !self.archived
     }
+    pub fn automation_access(&self, field: &str) -> Access {
+        if !self.active()
+            || !matches!(
+                self.kind,
+                Kind::Login | Kind::Server | Kind::Email | Kind::Note
+            )
+        {
+            return Access::Private;
+        }
+        if let Some(label) = field.strip_prefix("custom/") {
+            if label.trim().is_empty()
+                || self.custom.iter().filter(|f| f.name == label).count() != 1
+            {
+                return Access::Private;
+            }
+        } else if !self.kind.credentials() || !matches!(field, "username" | "password") {
+            return Access::Private;
+        }
+        self.automation.get(field).copied().unwrap_or_default()
+    }
     pub fn recategorize(&mut self, to: Kind) {
+        if self.kind != to {
+            self.automation.clear();
+        }
         let from = self.kind;
         for (old, new, value) in [
             (from.account(), to.account(), &mut self.account),

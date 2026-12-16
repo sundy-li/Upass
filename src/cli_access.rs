@@ -1,7 +1,7 @@
 //! macOS CLI access. No saved CLI session or listener in the desktop app.
 use crate::{
     library,
-    model::{Records, Result},
+    model::{Access, Records, Result},
     ssh_socket,
     state::Store,
     transfer::Ticket,
@@ -108,6 +108,7 @@ pub fn import_project(
         {
             return Err(BAD);
         }
+        e.automation.insert(format!("custom/{key}"), Access::Local);
         e.custom.push(CustomField {
             name: key.clone(),
             value: value.clone(),
@@ -127,6 +128,9 @@ pub fn standalone(name: Option<&str>, references: &Fields) -> Result<Values> {
     resolve(&open(name)?.data, references)
 }
 fn resolve(data: &Records, refs: &Fields) -> Result<Values> {
+    resolve_for(data, refs, Access::Local)
+}
+fn resolve_for(data: &Records, refs: &Fields, purpose: Access) -> Result<Values> {
     if refs.is_empty() || refs.len() > 8 {
         return Err(BAD);
     }
@@ -142,6 +146,11 @@ fn resolve(data: &Records, refs: &Fields) -> Result<Values> {
             .iter()
             .find(|e| e.active() && e.id == id)
             .ok_or("Active item not found.")?;
+        if !e.automation_access(field).permits(purpose) {
+            return Err(
+                "Access denied by field policy. Review Automation access in the item editor.",
+            );
+        }
         let value = match field {
             "username" => &e.account,
             "password" if e.kind.credentials() => &e.secret,
@@ -161,6 +170,58 @@ fn resolve(data: &Records, refs: &Fields) -> Result<Values> {
         out.push((name.clone(), value.clone()));
     }
     Ok(out)
+}
+#[test]
+fn automation_policy_is_enforced_per_field_and_purpose() {
+    use crate::model::{CustomField, Entry, Kind};
+    let mut e = Entry::blank(Kind::Login);
+    e.id = 1;
+    e.secret = "fixture".into();
+    e.account = "sample".into();
+    e.tags = "CI".into();
+    let old = serde_json::to_value(&e).unwrap();
+    assert!(old.get("automation").is_none());
+    let mut data = Records::default();
+    data.entries.push(serde_json::from_value(old).unwrap());
+    let refs = Fields::from([("TEST".into(), "upass://1/password".into())]);
+    for (policy, expected) in [
+        (Access::Private, [false, false, false]),
+        (Access::Local, [true, false, false]),
+        (Access::Shareable, [true, true, false]),
+        (Access::ProxyOnly, [false, false, true]),
+    ] {
+        if policy != Access::Private {
+            data.entries[0].automation.insert("password".into(), policy);
+        }
+        for (purpose, ok) in [Access::Local, Access::Shareable, Access::ProxyOnly]
+            .into_iter()
+            .zip(expected)
+        {
+            assert_eq!(resolve_for(&data, &refs, purpose).is_ok(), ok)
+        }
+    }
+    let e = &mut data.entries[0];
+    e.automation.insert("password".into(), Access::Shareable);
+    e.automation.insert("otp".into(), Access::Shareable);
+    assert_eq!(e.automation_access("otp"), Access::Private);
+    let mut batch = refs.clone();
+    batch.insert("SECOND".into(), "upass://1/username".into());
+    assert!(resolve_for(&data, &batch, Access::Shareable).is_err());
+    let e = &mut data.entries[0];
+    e.custom = vec![
+        CustomField {
+            name: "same".into(),
+            value: "fixture".into()
+        };
+        2
+    ];
+    e.automation.insert("custom/same".into(), Access::Shareable);
+    assert_eq!(e.automation_access("custom/same"), Access::Private);
+    e.trashed = true;
+    assert!(resolve(&data, &refs).is_err());
+    data.entries[0].trashed = false;
+    data.entries[0].recategorize(Kind::Note);
+    assert!(data.entries[0].automation.is_empty());
 }
 fn frame(s: &mut UnixStream) -> Result<Zeroizing<Vec<u8>>> {
     let mut n = [0; 4];
@@ -363,7 +424,14 @@ pub(crate) fn authorize(st: Store) {
             {
                 return Err(BAD);
             }
-            let fields = st.read(|v| Some(resolve(&v.data, &refs))).ok_or(BAD)??;
+            let purpose = if project.is_some() {
+                Access::ProxyOnly
+            } else {
+                Access::Local
+            };
+            let fields = st
+                .read(|v| Some(resolve_for(&v.data, &refs, purpose)))
+                .ok_or(BAD)??;
             // No pending worker containing plaintext after re-lock. Fail on socket backpressure.
             s.set_nonblocking(true).map_err(|_| BAD)?;
             if project.is_some() {

@@ -1,8 +1,10 @@
+mod accounts;
 mod admin;
 mod db;
 mod http;
 mod manage;
 mod names;
+mod oidc;
 use clap::ArgGroup;
 use data_encoding::BASE64URL_NOPAD;
 use db::*;
@@ -51,6 +53,18 @@ pub struct Args {
     service_grant: Option<PathBuf>,
     #[arg(long, requires = "service_grant")]
     task: Option<String>,
+    /// Bind this new grant to an active service account.
+    #[arg(long, requires = "service_grant")]
+    account: Option<String>,
+    /// Link a replacement to an old grant on this account, without revoking it.
+    #[arg(long, requires = "account")]
+    replaces: Option<String>,
+    /// Require GitHub Actions OIDC: numeric repository ID.
+    #[arg(long,requires_all=["account","github_workflow_ref"])]
+    github_repository_id: Option<u64>,
+    /// Exact owner/repo/.github/workflows/file.yml@refs/heads/branch (push only).
+    #[arg(long, requires = "github_repository_id")]
+    github_workflow_ref: Option<String>,
     #[arg(long,default_value_t=7,value_parser=clap::value_parser!(i64).range(1..=30))]
     days: i64,
 }
@@ -98,7 +112,7 @@ fn terminal(db: &mut Connection, url: &str, role: &str) -> Run {
         .module_dimensions(1, 1)
         .build();
     println!(
-        "一次性配对链接（请保密） · {role} · 5 分钟有效\n{link}\n{qr}\n请用 Upass 扫码，输入新设备显示的六位码（回车取消）:"
+        "Private one-time pairing link · {role} · Expires in 5 minutes\n{link}\n{qr}\nScan with Upass and enter the six-digit code from the new device (Enter to cancel):"
     );
     let mut line = String::new();
     io::stdin().read_line(&mut line)?;
@@ -117,7 +131,7 @@ fn terminal(db: &mut Connection, url: &str, role: &str) -> Run {
             let _ = pair(db, slot, &auth, "cancel", &json!({"invite":invite}));
         })?;
         println!(
-            "配对已批准，请在新设备下载加密快照。设备 ID: {}",
+            "Pairing approved. Download the encrypted snapshot on the new device. Device ID: {}",
             field(&answer, "id")?
         )
     }
@@ -127,8 +141,7 @@ fn grants(db: &mut Connection, args: &Args) -> Run {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let time = now();
     if args.service_list {
-        let mut stmt=tx.prepare("SELECT id,task,registered,expires,revoked FROM service_inventory ORDER BY expires DESC,id")?;
-        let rows=stmt.query_map([],|r|{let end:i64=r.get(3)?;let revoked:Option<i64>=r.get(4)?;Ok(json!({"id":r.get::<_,String>(0)?,"task":r.get::<_,Option<String>>(1)?,"registered_at":r.get::<_,Option<i64>>(2)?,"expires_at":end,"revoked_at":revoked,"state":if revoked.is_some(){"revoked"}else if end<=time{"expired"}else{"active"}}))})?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = accounts::inventory(&tx, time)?;
         println!("{}", serde_json::to_string_pretty(&rows)?);
         return Ok(());
     }
@@ -173,6 +186,14 @@ fn grants(db: &mut Connection, args: &Args) -> Run {
             "INSERT INTO service_grants VALUES(?,?,?)",
             params![id, blob, expires],
         )?;
+        accounts::register(&tx, id, args.account.as_deref())?;
+        if let (Some(repo), Some(workflow)) = (args.github_repository_id, &args.github_workflow_ref)
+        {
+            oidc::bind(&tx, id, repo, workflow)?;
+        }
+        if let Some(old) = &args.replaces {
+            accounts::link(&tx, id, old)?;
+        }
         id.into()
     };
     tx.commit()?;

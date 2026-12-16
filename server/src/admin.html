@@ -38,18 +38,33 @@
         <h1>服务器概览</h1>
         <p id="origin"></p>
         <div id="stats"></div>
+        <p><a id="grantSummary" href="#grants"></a></p>
         <nav>
           <a href="#vaults">保管库</a><a href="#devices">设备管理</a
-          ><a href="#grants">服务授权</a>
+          ><a href="#accounts">服务账户</a><a href="#grants">服务授权</a><a href="#audit">审计日志</a>
         </nav>
         <h2 id="vaults">保管库</h2>
         <div id="slots"></div>
         <h2 id="devices">设备管理</h2>
         <p>仅列出独立授权。共用所有者令牌的设备无法单独区分。</p>
         <div id="members"></div>
+        <h2 id="accounts">服务账户</h2>
+        <p>创建账户不会授予访问权限。登记新授权时用 --account 指定账户。</p>
+        <button type="button" class="primary" id="createAccount">新建服务账户</button>
+        <div id="accountList"></div>
         <h2 id="grants">服务授权</h2>
-        <div id="inventory"></div>
-        <footer>仅管理同步元数据 · 登录 15 分钟后失效</footer>
+        <label>筛选授权 <select id="grantFilter">
+          <option value="all">全部</option><option value="expiring">72 小时内到期</option>
+          <option value="expired">已过期</option><option value="idle">7 天无下载记录</option>
+          <option value="rotation">轮换交接中</option><option value="revoked">已撤销</option>
+        </select></label>
+        <p>仅按保留的审计记录提醒。轮换时请验证新授权的实际任务已成功，再撤销旧授权。</p>
+        <div id="inventory" aria-live="polite"></div>
+        <h2 id="audit">审计日志</h2>
+        <p>最近 100 条事件。最近访问指保留记录中的下载许可，不代表已使用。不记录拒绝请求。</p>
+        <label>按账户筛选 <select id="auditFilter"></select></label>
+        <div id="events"></div>
+        <footer>仅管理服务元数据 · 登录 15 分钟后失效</footer>
       </section>
     </main>
     <dialog aria-labelledby="title">

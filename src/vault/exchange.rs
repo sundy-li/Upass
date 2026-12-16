@@ -33,6 +33,7 @@ impl Session {
             .ok_or("请先恢复条目。")?;
         e.agent_key = None;
         e.history.clear();
+        e.automation.clear();
         e.id = Entry::blank(e.kind).id;
         let salt = random();
         let key = derive(pass, &salt)?;
@@ -61,6 +62,7 @@ impl Session {
             return Err("分享文件必须只有一个条目。");
         }
         let mut e = r.entries.pop().unwrap();
+        e.automation.clear();
         e.agent_key = None;
         e.archived = false;
         e.trashed = false;

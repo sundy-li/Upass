@@ -3,6 +3,9 @@ use std::{io::Write, path::Path};
 
 #[derive(clap::Subcommand)]
 pub enum Management {
+    /// Manage service accounts and inspect recent grant events.
+    #[command(subcommand)]
+    Account(accounts::Command),
     /// Open local admin and print a single-use login code (two minutes).
     Web {
         #[arg(long, default_value = "127.0.0.1:18766")]
@@ -77,7 +80,9 @@ fn choose(
         return Err("Interactive terminal required".into());
     }
     Ok(dialoguer::Select::new()
-        .with_prompt(format!("{prompt} · ↑↓ 选择，Enter 确认，Esc 取消"))
+        .with_prompt(format!(
+            "{prompt} · ↑↓ to select, Enter to confirm, Esc to cancel"
+        ))
         .items(items)
         .default(0)
         .interact_opt()?)
@@ -94,9 +99,9 @@ fn resolve(
     });
     let (i, _) = matches
         .next()
-        .ok_or("未找到对应保管库，请运行 upass server vaults 核对")?;
+        .ok_or("Vault not found. Run `upass server vaults` to check the ID.")?;
     if matches.next().is_some() {
-        return Err("有多个匹配，请使用完整库 ID");
+        return Err("Multiple matches. Use the full vault ID.");
     }
     Ok(i)
 }
@@ -117,8 +122,9 @@ pub fn manage(action: Management, path: &Path, base: Option<String>) -> Run {
         .iter()
         .map(|(id, _)| names::lookup(path, id))
         .collect();
-    let label = |i: usize| names[i].as_deref().unwrap_or("未关联名称");
+    let label = |i: usize| names[i].as_deref().unwrap_or("Unnamed vault");
     match action {
+        Account(command) => return accounts::run(&mut init(path)?, command),
         Rename { id, name } => {
             let i = resolve(&slots, &names, &id, false)?;
             if !names::valid(&name)
@@ -127,10 +133,10 @@ pub fn manage(action: Management, path: &Path, base: Option<String>) -> Run {
                     .enumerate()
                     .any(|(j, n)| i != j && n.as_ref() == Some(&name))
             {
-                return Err("名称无效或已被其他库使用".into());
+                return Err("Invalid name or name already in use.".into());
             }
             names::save(path, &slots[i].0, "alias", &name)?;
-            println!("本机别名：{} · {name}", slots[i].0);
+            println!("Local alias: {} · {name}", slots[i].0);
         }
         Web {
             admin_bind,
@@ -148,16 +154,16 @@ pub fn manage(action: Management, path: &Path, base: Option<String>) -> Run {
                 println!(
                     "{label}: http://{addr} · {}",
                     if reachable {
-                        "端口可连接"
+                        "Reachable"
                     } else {
-                        "端口不可连接"
+                        "Unreachable"
                     }
                 );
             }
             println!(
-                "SQLite: {}\nHTTPS: {}\n保管库: {}",
+                "SQLite: {}\nHTTPS: {}\nVaults: {}",
                 path.display(),
-                base.as_deref().unwrap_or("未配置"),
+                base.as_deref().unwrap_or("Not configured"),
                 slots.len()
             );
         }
@@ -178,9 +184,14 @@ pub fn manage(action: Management, path: &Path, base: Option<String>) -> Run {
                 };
                 let time = modified.as_deref().unwrap_or("—");
                 println!(
-                    "{} · {id} · v{head} · {count} 条记录 · 最后修改 {time} {}",
+                    "{} · {id} · v{head} · {} · Last modified: {time}{}",
                     label(i),
-                    if *head == 0 { "（尚未上传）" } else { "" }
+                    match count.as_str() {
+                        "—" => "Records: unknown (sync with a current writer)".to_owned(),
+                        "1" => "1 record".to_owned(),
+                        _ => format!("{count} records"),
+                    },
+                    if *head == 0 { " (no snapshot yet)" } else { "" }
                 )
             }
         }
@@ -194,9 +205,9 @@ pub fn manage(action: Management, path: &Path, base: Option<String>) -> Run {
                 .ok_or("Set UPASS_BASE_URL or use --base-url https://your-domain")?;
             let url = origin(&url)?;
             if slots.is_empty() {
-                return Err("请先从所有者设备上传一次加密快照。".into());
+                return Err("Upload an encrypted snapshot from the owner's device first.".into());
             }
-            println!("Upass Server · {url}\n可配对的保管库：");
+            println!("Upass Server · {url}\nVaults available for pairing:");
             let idx = if let Some(id) = vault {
                 resolve(&slots, &names, &id, true)?
             } else if slots.len() == 1 {
@@ -207,16 +218,16 @@ pub fn manage(action: Management, path: &Path, base: Option<String>) -> Run {
                     .enumerate()
                     .map(|(i, (id, head))| format!("{} · v{head} · {:.8}…", label(i), id))
                     .collect::<Vec<_>>();
-                let Some(i) = choose("选择保管库", &items)? else {
+                let Some(i) = choose("Select a vault", &items)? else {
                     return Ok(());
                 };
                 i
             };
             let (slot, head) = &slots[idx];
-            println!("已选 {} · {slot} · v{head}", label(idx));
+            println!("Selected: {} · {slot} · v{head}", label(idx));
             let role = match role.as_deref() {
                 Some(r) => r,
-                None => match choose("权限", &["只读".into(), "读写".into()])? {
+                None => match choose("Access", &["Read only".into(), "Read and write".into()])? {
                     Some(0) => "reader",
                     Some(1) => "editor",
                     _ => return Ok(()),
@@ -227,18 +238,18 @@ pub fn manage(action: Management, path: &Path, base: Option<String>) -> Run {
         Devices | Revoke => {
             let entries=db.prepare("SELECT m.id,m.slot,m.role,coalesce(d.name,'Legacy'),coalesce(datetime(s.last_sync,'unixepoch','localtime'),'-') FROM members m LEFT JOIN device_info d ON m.id=d.id LEFT JOIN device_sync s ON m.id=s.id ORDER BY m.slot,m.id")?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
             if entries.is_empty() {
-                println!("暂无独立授权设备");
+                println!("No individually authorized devices.");
                 return Ok(());
             }
             for (i, (id, slot, role, name, last)) in entries.iter().enumerate() {
                 println!(
-                    "{}. {name:?} · {role} · 最近同步 {last}\n   库 {slot} · 设备 {id}",
+                    "{}. {name:?} · {role} · Last sync: {last}\n   Vault: {slot} · Device: {id}",
                     i + 1
                 )
             }
             if matches!(action, Revoke)
                 && let Some(i) = choose(
-                    "选择撤销的设备",
+                    "Select a device to revoke",
                     &entries
                         .iter()
                         .map(|(id, slot, _, name, _)| format!("{name:?} · {slot} · {id}"))
@@ -247,13 +258,13 @@ pub fn manage(action: Management, path: &Path, base: Option<String>) -> Run {
             {
                 let (id, slot, _, name, _) = &entries[i];
                 if ask(&format!(
-                    "撤销 {name:?} ({id})？已下载的数据无法收回。输入 yes 确认: "
+                    "Revoke access for {name:?} ({id})? Downloaded copies cannot be recalled. Type yes to confirm: "
                 ))? == "yes"
                 {
                     let tx = db.transaction()?;
                     remove(&tx, Some(slot), id)?;
                     tx.commit()?;
-                    println!("已撤销")
+                    println!("Access revoked.")
                 }
             }
         }

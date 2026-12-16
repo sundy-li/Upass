@@ -582,6 +582,31 @@ pub fn settings(st: Store) -> impl IntoElement {
             MUTED,
         ))
         .child(lock_settings(st))
+        .child(label(
+            tr("最近使用只保留本次解锁期间的 20 条记录，锁库即清空。"),
+            13.,
+            MUTED,
+        ))
+        .child(dynamic(move || {
+            let disabled = st.prefs.get().disable_recent;
+            row()
+                .flex_wrap()
+                .child(action(
+                    if disabled {
+                        "启用最近使用"
+                    } else {
+                        "关闭最近使用"
+                    },
+                    false,
+                    move || {
+                        st.set_pref(|p| p.disable_recent = !disabled);
+                        st.recent.set(Vec::new());
+                    },
+                ))
+                .child(action("清空最近使用", false, move || {
+                    st.recent.set(Vec::new())
+                }))
+        }))
         .child(label(move || tr(&st.message.get()).to_owned(), 13., ALERT))
         .child(label(
             if cfg!(target_os = "macos") {

@@ -16,6 +16,8 @@
 
 ## 安装与试用
 
+[0.5.0 Preview 2（构建号 36）升级说明](docs/releases/0.5.0-preview.2.md) · [自托管与 CLI](docs/CLI.md)。升级前请备份。旧字段默认仅个人使用，已签发的服务授权不会自动撤销。
+
 1. **Apple Silicon Mac，macOS 14 或更新版本**：从[发行页](https://github.com/sundy-li/Upass/releases)下载 macOS ZIP，解压后打开 `Upass.app`。预览包使用 ad-hoc 签名，未公证。其他平台见[多端构建指南](docs/zh/build.md)。
 2. 首次打开可选「体验演示库」，不用输入真实密码。试试搜索、查看或新建条目；演示库的修改不会保存。
 3. 使用自己的库时，设置至少 12 个字符的主密码，新增并保存一条测试记录。在 Mac 上按 `⌘L` 锁库，再用主密码打开核对。没有主密码重置服务，请另存一份加密备份。

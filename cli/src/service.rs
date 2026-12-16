@@ -183,11 +183,22 @@ fn fetch_tls(token: &str, refs: &Fields, tls: ureq::tls::TlsConfig) -> Result<Va
         .timeout_global(Some(std::time::Duration::from_secs(15)))
         .build()
         .into();
-    let mut r = agent
+    let mut request = agent
         .get(url)
-        .header("Authorization", format!("Bearer {auth}"))
-        .call()
-        .map_err(|_| BAD)?;
+        .header("Authorization", format!("Bearer {auth}"));
+    if let Some(raw) = std::env::var_os("UPASS_GITHUB_OIDC") {
+        let jwt = Zeroizing::new(raw.into_string().map_err(|_| BAD)?);
+        if jwt.is_empty()
+            || jwt.len() > 16384
+            || !jwt
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b".-_".contains(&c))
+        {
+            return Err(BAD);
+        }
+        request = request.header("X-Upass-OIDC", jwt.as_str());
+    }
+    let mut r = request.call().map_err(|_| BAD)?;
     if r.status().as_u16() != 200 {
         return Err(BAD);
     }

@@ -28,6 +28,10 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
     let tags = signal(e.tags.clone());
     let fields = signal(e.custom.iter().cloned().enumerate().collect::<Vec<_>>());
     let warning = signal(String::new());
+    let access = signal(e.automation.clone());
+    let original_kind = e.kind;
+    let initial_names = signal(e.custom.iter().map(|x| x.name.clone()).collect::<Vec<_>>());
+    let expanded = signal(!e.automation.is_empty());
     let save = std::rc::Rc::new(move || {
         let mut d = e.clone();
         d.kind = k.get_untracked();
@@ -43,6 +47,26 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
         if d.kind.credentials() {
             d.otp = otp.get_untracked();
         }
+        d.automation = access.get_untracked();
+        if d.kind != original_kind {
+            d.automation.clear();
+        }
+        let originals = initial_names.get_untracked();
+        let retained = fields.with_untracked(|rows| {
+            rows.iter()
+                .filter(|(i, f)| originals.get(*i) == Some(&f.name))
+                .map(|(_, f)| format!("custom/{}", f.name))
+                .collect::<Vec<_>>()
+        });
+        d.automation
+            .retain(|key, _| !key.starts_with("custom/") || retained.contains(key));
+        let allowed = d
+            .automation
+            .keys()
+            .filter(|key| d.automation_access(key) != crate::model::Access::Private)
+            .cloned()
+            .collect::<Vec<_>>();
+        d.automation.retain(|key, _| allowed.contains(key));
         if let Err(m) = d.validate() {
             st.say(m);
             warning.set(tr(m).into());
@@ -186,6 +210,22 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
             },
         ))
         .child(custom_fields(st, fields))
+        .child(action("自动化访问权限",false,move||expanded.update(|v| *v = !*v)))
+        .child(when(move||expanded.get(),move||dynamic(move||{
+            use crate::model::Access;
+            let mut panel=view().gap_2().child(label(tr("默认仅个人。CI 允许本机 CLI 和新签发的服务授权；仅代理不允许直接读取。"),13.,MUTED)).child(label(tr("修改权限不会撤回已签发的快照，请在服务端单独撤销。"),13.,ALERT));
+            if k.get()!=original_kind || !(k.get().credentials()||k.get()==Kind::Note){return panel.child(label(tr("此类别不支持自动化，或需先保存类别更改。"),13.,MUTED))}
+            let mut keys=Vec::new();
+            if k.get().credentials(){keys.extend(["username".to_string(),"password".to_string()]);}
+            let rows=fields.get();let originals=initial_names.get_untracked();
+            for (i,f) in &rows{if originals.get(*i)==Some(&f.name) && !f.name.trim().is_empty() && rows.iter().filter(|(_,v)|v.name==f.name).count()==1{keys.push(format!("custom/{}",f.name))}}
+            if keys.is_empty()||rows.len()>keys.iter().filter(|s|s.starts_with("custom/")).count(){panel=panel.child(label(tr("新增或改名的自定义字段请先保存，再重新编辑并授权。"),13.,MUTED));}
+            let policy=access.get();
+            for key in keys {let current=policy.get(&key).copied().unwrap_or_default();let mut choices=row().flex_wrap();
+                for choice in [Access::Private,Access::Local,Access::Shareable,Access::ProxyOnly]{let key=key.clone();choices=choices.child(action(choice.label(),choice==current,move||access.update(|rules|{if choice==Access::Private{rules.remove(&key);}else{rules.insert(key.clone(),choice);}})));}
+                panel=panel.child(label(key,14.,INK)).child(choices);
+            }panel
+        })))
         .child(field_row("标签", field("例如：工作, 个人", tags, false)))
         .child(named(
             "备注",

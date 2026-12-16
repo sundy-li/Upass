@@ -35,6 +35,8 @@ def app(env,start):
             except OSError: time.sleep(.02)
     headers={k[5:].replace('_','-'):v for k,v in env.items() if k in ('HTTP_AUTHORIZATION','HTTP_IF_MATCH','HTTP_IF_NONE_MATCH','HTTP_X_UPASS_ITEMS','HTTP_X_UPASS_REVISION')}
     if env.get('CONTENT_TYPE'): headers['Content-Type']=env['CONTENT_TYPE']
+    if os.getenv('UPASS_TEST_LEGACY_FIRST') and headers.get('IF-MATCH') == '"0"':
+        headers.pop('X-UPASS-ITEMS', None)
     size=int(env.get('CONTENT_LENGTH') or 0)
     c=http.client.HTTPConnection('127.0.0.1',port,timeout=15)
     try:

@@ -4383,12 +4383,14 @@ dependencies = [
  "open",
  "qrcode",
  "rand 0.8.8",
+ "ring",
  "rusqlite",
  "serde_json",
  "sha2",
  "subtle",
  "tempfile",
  "tokio",
+ "ureq",
  "url",
 ]
 

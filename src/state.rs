@@ -9,6 +9,8 @@ use std::{cell::RefCell, rc::Rc};
 pub enum Filter {
     All,
     Star,
+    Recent,
+    Automation,
     Type(Kind),
     Risk,
     Archive,
@@ -20,6 +22,8 @@ impl Filter {
         match self {
             Self::All => "全部条目",
             Self::Star => "收藏夹",
+            Self::Recent => "最近使用",
+            Self::Automation => "自动化密钥",
             Self::Type(k) => k.label(),
             Self::Risk => "密码检查",
             Self::Trash => "回收站",
@@ -68,6 +72,8 @@ pub struct Store {
     pub filter: Signal<Filter>,
     pub query: Signal<String>,
     pub selected: Signal<Option<u64>>,
+    pub recent: Signal<Vec<u64>>,
+    pub sync_status: Signal<String>,
     pub page: Signal<Page>,
     pub inspector: Signal<Inspector>,
     pub rev: Signal<u64>,
@@ -113,6 +119,8 @@ impl Store {
             filter: signal(Filter::All),
             query: signal(String::new()),
             selected: signal(None),
+            recent: signal(Vec::new()),
+            sync_status: signal(String::new()),
             page: signal(Page::Browse),
             inspector: signal(Inspector::Detail),
             rev: signal(0),
@@ -144,6 +152,8 @@ impl Store {
         }
     }
     pub fn begin(self, s: Session) {
+        self.recent.set(Vec::new());
+        self.sync_status.set(String::new());
         self.sync_summary.set(String::new());
         #[cfg(target_os = "macos")]
         self.proxy.set(None);
@@ -203,6 +213,8 @@ impl Store {
         }
     }
     pub fn lock(self) {
+        self.recent.set(Vec::new());
+        self.sync_status.set(String::new());
         self.sync_summary.set(String::new());
         #[cfg(target_os = "macos")]
         self.proxy.set(None);
@@ -274,8 +286,24 @@ impl Store {
         self.selected.set(None);
         self.say("");
     }
+    pub fn used(self, id: u64) {
+        if !self.prefs.get_untracked().disable_recent
+            && self.read(|s| s.data.get(id).is_some_and(Entry::active))
+        {
+            self.recent.update(|v| {
+                v.retain(|old| *old != id);
+                v.insert(0, id);
+                v.truncate(20);
+            });
+        }
+    }
     pub fn visible(self) -> Vec<u64> {
         let f = self.filter.get();
+        let recent = if f == Filter::Recent {
+            self.recent.get()
+        } else {
+            Vec::new()
+        };
         let q = self.query.get();
         self.rev.get();
         self.read(|s| {
@@ -300,6 +328,10 @@ impl Store {
                                 Filter::Tag(_) => crate::model::tag_names(&e.tags)
                                     .any(|t| tag.as_deref() == Some(t.to_lowercase().as_str())),
                                 Filter::Star => e.favorite,
+                                Filter::Recent => recent.contains(&e.id),
+                                Filter::Automation => e.automation.keys().any(|key| {
+                                    e.automation_access(key) != crate::model::Access::Private
+                                }),
                                 Filter::Type(k) => e.kind == k,
                                 Filter::Risk => {
                                     risk_ids.as_ref().is_some_and(|ids| ids.contains(&e.id))
@@ -310,7 +342,11 @@ impl Store {
                 })
                 .filter(|e| e.matches(&q))
                 .collect();
-            v.sort_by_cached_key(|e| e.title.to_lowercase());
+            if f == Filter::Recent {
+                v.sort_by_key(|e| recent.iter().position(|id| *id == e.id));
+            } else {
+                v.sort_by_cached_key(|e| e.title.to_lowercase());
+            }
             v.into_iter().map(|e| e.id).collect()
         })
     }

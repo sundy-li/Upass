@@ -217,6 +217,8 @@ pub fn browse(st: Store) -> impl IntoElement {
         let icon = match f {
             Filter::All => "all",
             Filter::Star => "star",
+            Filter::Recent => "recent",
+            Filter::Automation => "terminal",
             Filter::Type(k) => kind_icon(k),
             Filter::Risk => "audit",
             Filter::Archive => "archive",
@@ -255,6 +257,8 @@ pub fn browse(st: Store) -> impl IntoElement {
         .pb_2()
         .child(filter_row(Filter::All))
         .child(filter_row(Filter::Star))
+        .child(filter_row(Filter::Recent))
+        .child(filter_row(Filter::Automation))
         .child(sidebar_heading("分类"));
     for kind in Kind::OFFERED {
         sections = sections.child(filter_row(Filter::Type(kind)));
@@ -305,6 +309,33 @@ pub fn browse(st: Store) -> impl IntoElement {
         .child(filter_row(Filter::Archive))
         .child(filter_row(Filter::Trash));
     let rail = rail.child(scroll().flex_1().child(sections));
+    let rail = if demo {
+        rail
+    } else {
+        rail.child(action(
+            move || {
+                if st.sync_work.get() {
+                    return tr("Syncing…").to_owned();
+                }
+                let status = st.sync_status.get();
+                tr(if status.is_empty() {
+                    "保管库同步"
+                } else {
+                    &status
+                })
+                .to_owned()
+            },
+            false,
+            move || {
+                navigate(mode, move || {
+                    #[cfg(target_os = "macos")]
+                    st.page.set(Page::Tool(crate::file_menu::Tool::Sync));
+                    #[cfg(not(target_os = "macos"))]
+                    st.page.set(Page::Settings);
+                })
+            },
+        ))
+    };
     let list = virtual_list(
         move || ids.with(|v| v.len()),
         move |at: Position| {
@@ -334,6 +365,9 @@ pub fn browse(st: Store) -> impl IntoElement {
                         let dest = id.get_untracked();
                         navigate(mode, move || {
                             st.selected.set(dest);
+                            if let Some(id) = dest {
+                                st.used(id);
+                            }
                             pane.set(2);
                             mode.set(Inspector::Detail);
                             st.say("");

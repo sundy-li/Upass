@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as d:
     folder = tmp/'Library/Application Support/Upass'
     folder.mkdir(parents=True)
     password, secret = 'synthetic main passphrase', 'fixture-only-value'
-    entry = dict(id=123,kind='Login',title='Sample',account='qa',secret=secret,extra='',otp='',tags='',notes='',favorite=False,trashed=False,updated=1)
+    entry = dict(id=123,automation=dict.fromkeys(['password'], 'shareable'),kind='Login',title='Sample',account='qa',secret=secret,extra='',otp='',tags='',notes='',favorite=False,trashed=False,updated=1)
     salt, nonce = os.urandom(16), os.urandom(12)
     key = hash_secret_raw(password.encode(), salt, 3, 65536, 1, 32, Type.ID)
     hdr = b'UPASS\x02\r\n' + salt + nonce

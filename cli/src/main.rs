@@ -26,7 +26,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Action {
     /// Start sync on 127.0.0.1:18765 or manage UPASS_DB. Use --provision for a new slot.
-    Server(upass_server::Args),
+    Server(Box<upass_server::Args>),
     /// Scan a project for configuration and secret references.
     #[command(visible_alias = "status")]
     Scan {
@@ -172,7 +172,7 @@ fn run(action: Action) -> Result<i32> {
     use nsh_app_upass::cli_access;
     match action {
         Action::Server(args) => {
-            if let Err(e) = upass_server::run(args) {
+            if let Err(e) = upass_server::run(*args) {
                 eprintln!("upass server: {e}");
                 return Ok(1);
             }
@@ -286,7 +286,10 @@ fn execute(args: RunArgs) -> Result<i32> {
     let mut child = Command::new(prog);
     child
         .args(&args.argv[1..])
-        .env_remove("UPASS_SERVICE_ACCOUNT_TOKEN");
+        .env_remove("UPASS_SERVICE_ACCOUNT_TOKEN")
+        .env_remove("UPASS_GITHUB_OIDC")
+        .env_remove("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+        .env_remove("ACTIONS_ID_TOKEN_REQUEST_URL");
     for (k, v) in values.iter() {
         child.env(k, v);
     }

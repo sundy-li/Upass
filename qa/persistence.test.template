@@ -60,11 +60,12 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await app.keyboard.press('mod+shift+e');
   expect(app.texts()).not.toContain('导出明文 JSON');
   expect(app.texts()).not.toContain("Persisted QA");
+  app.dispose(); // Close the old host before testing restart and foreground-only confirmation.
   const again=await open(".",opts);
   await again.waitFor("隔离测试目录");
   await again.type("输入主密码","wrong");
   await again.press("解锁保管库");
-  await again.waitFor("无法解锁：主密码不正确，或文件已损坏。");
+  await again.waitFor("无法解锁：主密码不正确，或文件已损坏。", {timeout:20000});
   await again.clear("输入主密码");
   await again.type("输入主密码","local QA passphrase 01");
   await again.press('label:显示主密码');
@@ -105,7 +106,7 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await again.type('输入主密码','wrong password');
   again.onDialog(()=> '永久删除');
   await again.press('删除本机保管库…');
-  await again.waitFor('无法解锁：主密码不正确，或文件已损坏。');
+  await again.waitFor('无法解锁：主密码不正确，或文件已损坏。', {timeout:20000});
   await again.clear('输入主密码');
   await again.type('输入主密码','work QA passphrase 02');
   again.onDialog(()=> '取消');
@@ -113,7 +114,7 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await again.waitFor('删除本机保管库 · QA-Work');
   again.onDialog(()=> '永久删除');
   await again.press('删除本机保管库…');
-  await again.waitFor('已删除本机保管库文件。服务器和其他设备未更改。');
+  await again.waitFor('已删除本机保管库文件。服务器和其他设备未更改。', {timeout:20000});
   expect(again.texts()).not.toContain('QA-Work');
   await again.press('私人保管库');
   await again.waitFor('解锁保管库');

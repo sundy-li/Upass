@@ -15,6 +15,7 @@ use nsh_core::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     Backups,
+    Updates,
     Receive,
     Sync,
     Pairing,
@@ -24,6 +25,7 @@ impl Tool {
     fn label(self) -> &'static str {
         match self {
             Self::Backups => "备份与恢复",
+            Self::Updates => "检查更新",
             Self::Receive => "接收加密分享",
             Self::Sync => "保管库同步",
             Self::Pairing => "扩展配对",
@@ -38,6 +40,7 @@ pub fn tool_page(st: Store, tool: Tool) -> impl IntoElement {
             .child(crate::portability::rotation(st))
             .child(transfer::import_recovery(st)),
         Tool::Receive => transfer::receive_share(st),
+        Tool::Updates => crate::updates::panel(),
         Tool::Sync => view()
             .gap_3()
             .child(crate::hosted_sync::tools(st))
@@ -169,7 +172,15 @@ pub fn setup(st: Store) {
         set_application_menu(vec![
             Item::submenu(
                 "Upass",
-                [r(About), sep(), r(Hide), r(HideOthers), sep(), r(Quit)],
+                [
+                    r(About),
+                    tool(Tool::Updates, None),
+                    sep(),
+                    r(Hide),
+                    r(HideOthers),
+                    sep(),
+                    r(Quit),
+                ],
             ),
             Item::submenu(
                 tr("文件"),
@@ -205,6 +216,7 @@ pub fn setup(st: Store) {
                 [
                     list(Filter::All, Some("mod+1")),
                     list(Filter::Star, Some("mod+2")),
+                    list(Filter::Recent, None),
                     sep(),
                     list(Filter::Archive, None),
                     list(Filter::Trash, None),
@@ -221,6 +233,7 @@ pub fn setup(st: Store) {
             Item::submenu(
                 tr("工具"),
                 [
+                    list(Filter::Automation, None),
                     list(Filter::Risk, None),
                     sep(),
                     tool(Tool::Sync, Some("mod+shift+s")),

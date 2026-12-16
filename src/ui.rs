@@ -172,6 +172,8 @@ pub fn glyph(name: &str, size: f32, rail: bool) -> impl IntoElement {
         "login" => "M14 5a5 5 0 1 1-1.6 8L6 19H3v-3l6.5-6.4A5 5 0 0 1 14 5z M16 8h.01",
         "card" => "M3 5h18v14H3z M3 10h18 M6 15h4",
         "note" => "M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6",
+        "recent" => "M4 8a9 9 0 1 1 0 8 M4 3v5h5 M12 7v5l4 2",
+        "terminal" => "M3 4h18v16H3z M7 9l3 3-3 3 M13 15h4",
         "audit" => "M12 2 3 6v6c0 5 5 8 9 10 4-2 9-5 9-10V6z M8 12l3 3 5-6",
         "trash" => "M3 6h18 M8 6V3h8v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
         "tag" => "M3 3h8l10 10-8 8L3 11z M7.5 7.5h.01",

@@ -153,6 +153,13 @@ async fn process(
     } else {
         return Err(S::METHOD_NOT_ALLOWED);
     };
+    let assertion = if service {
+        header(h, "x-upass-oidc")
+            .filter(|s| s.len() <= 16384)
+            .map(str::to_owned)
+    } else {
+        None
+    };
     let slot = slot.to_owned();
     let op = op.map(str::to_owned);
     let conditional = header(h, "if-none-match").map(str::to_owned);
@@ -160,14 +167,7 @@ async fn process(
         let _permit = permit;
         let mut db = open(&path)?;
         if service {
-            let blob = db
-                .query_row(
-                    "SELECT sealed FROM service_grants WHERE id=? AND expires>?",
-                    params![HEXLOWER.encode(&auth), now()],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .ok_or(Error::Denied)?;
+            let blob = crate::accounts::download(&mut db,&HEXLOWER.encode(&auth),assertion.as_deref())?;
             return Ok(reply(S::OK, None, blob));
         }
         if let Some(op) = op {
@@ -203,11 +203,13 @@ async fn process(
             return Ok(response);
         }
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let (head, _, id) = access(&tx, &slot, &auth)?;
+        let (head, write, id) = access(&tx, &slot, &auth)?;
+        let (items,modified)=tx.query_row("SELECT items,modified FROM vault_stats WHERE slot=? AND rev=?",params![slot,head],|r|Ok((r.get::<_,Option<u32>>(0)?,r.get::<_,Option<i64>>(1)?))).optional()?.unwrap_or_default();
+        let needs_count=write && head>0 && items.is_none();
         mark(&tx, id)?;
         let mut response = if head == 0 {
             reply(S::NO_CONTENT, Some(0), vec![])
-        } else if conditional == Some(format!("\"{head}\"")) {
+        } else if !needs_count && conditional == Some(format!("\"{head}\"")) {
             reply(S::NOT_MODIFIED, Some(head), vec![])
         } else {
             let data = tx.query_row(
@@ -217,9 +219,8 @@ async fn process(
             )?;
             reply(S::OK, Some(head), data)
         };
-        let (items,modified)=tx.query_row("SELECT items,modified FROM vault_stats WHERE slot=? AND rev=?",params![slot,head],|r|Ok((r.get::<_,Option<u32>>(0)?,r.get::<_,Option<i64>>(1)?))).optional()?.unwrap_or_default();
         if let Some(time)=modified {response.headers_mut().insert("x-upass-modified",time.into());}
-        if head>0 && items.is_none(){response.headers_mut().insert("x-upass-needs-count","1".parse().unwrap());}
+        if needs_count{response.headers_mut().insert("x-upass-needs-count","1".parse().unwrap());}
         tx.commit()?;
         Ok(response)
     })

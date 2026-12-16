@@ -67,7 +67,7 @@ rm -f dist/Upass-0.1.9/server/{sync.py,upass-sync,Cargo.lock,src/main.rs,tests/s
 for f in Cargo.toml Cargo.lock cli/Cargo.toml cli/src/{main,project,service}.rs; do
   install -m 644 "$f" "dist/Upass-0.1.9/$f"
 done
-for f in Cargo.toml src/lib.rs src/admin.rs src/admin.html src/admin.css src/admin.js src/manage.rs src/names.rs src/db.rs src/http.rs src/schema.sql Dockerfile Dockerfile.dockerignore compose.yaml Caddyfile upass-server.ini.example LICENSE README.md; do
+for f in Cargo.toml src/lib.rs src/accounts.rs src/oidc.rs src/admin.rs src/admin.html src/admin.css src/admin.js src/manage.rs src/names.rs src/db.rs src/http.rs src/schema.sql Dockerfile Dockerfile.dockerignore compose.yaml Caddyfile upass-server.ini.example LICENSE README.md; do
   install -m 644 "server/$f" "dist/Upass-0.1.9/server/$f"
 done
 codesign --verify --strict dist/Upass-0.1.9/Upass.app

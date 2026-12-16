@@ -384,6 +384,36 @@ pub fn tr(s: &str) -> &str {
             "Vaults diverged. Automatic sync is off. Open Vault sync to review."
         }
         "撤销本机 API 代理授权" => "Revoke Local API Proxy Grant",
+        "最近使用" => "Recent",
+        "最近使用只保留本次解锁期间的 20 条记录，锁库即清空。" => {
+            "Recent keeps up to 20 items in memory until the vault locks."
+        }
+        "清空最近使用" => "Clear recent",
+        "关闭最近使用" => "Disable recent",
+        "启用最近使用" => "Enable recent",
+        "上次同步成功" => "Last sync succeeded",
+        "同步失败 · 请重试" => "Sync failed · Retry",
+        "同步冲突 · 请核对" => "Sync conflict · Review",
+        "检查更新" => "Check for Updates",
+        "打开发布页" => "Open Releases",
+        "自动化密钥" => "Automation keys",
+        "自动化访问权限" => "Automation access",
+        "仅个人" => "Private",
+        "本机 CLI" => "Local CLI",
+        "可授权给 CI" => "Local + CI",
+        "仅代理" => "Proxy only",
+        "默认仅个人。CI 允许本机 CLI 和新签发的服务授权；仅代理不允许直接读取。" => {
+            "Private by default. CI allows local CLI use and new grants. Proxy only blocks direct reads."
+        }
+        "修改权限不会撤回已签发的快照，请在服务端单独撤销。" => {
+            "Policy changes do not recall issued snapshots. Revoke them on the server."
+        }
+        "此类别不支持自动化，或需先保存类别更改。" => {
+            "Unsupported category or unsaved category change."
+        }
+        "新增或改名的自定义字段请先保存，再重新编辑并授权。" => {
+            "Save new or renamed custom fields before granting access. Names must be unique."
+        }
         "同步链接" => "Sync link",
         "复制一次性配对链接" => "Copy one-time pairing link",
         "粘贴完整同步链接，成功后将在本机加密保存。" => {

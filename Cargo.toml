@@ -12,7 +12,6 @@ default-members = ["."]
 nsh-core = "=0.5.1"
 nsh-base = "=0.5.1"
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
-rqrr = { version = "0.10.1", default-features = false }
 pinyin = { version = "0.11", default-features = false, features = ["plain", "heteronym"] }
 argon2 = { version = "0.5", features = ["zeroize"] }
 aes-gcm = { version = "0.10", features = ["zeroize"] }
@@ -45,7 +44,11 @@ regex = "1"
 futures-channel = "0.3"
 mlx-rs = { version = "=0.34.0", default-features = false, features = ["metal-jit", "accelerate"] }
 
+[dev-dependencies]
+rqrr = { version = "0.10.1", default-features = false }
+
 [target.'cfg(target_os = "android")'.dependencies]
+rqrr = { version = "0.10.1", default-features = false }
 jni = "0.21.1"
 
 [build-dependencies]

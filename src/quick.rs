@@ -155,6 +155,7 @@ fn panel(st: Store, summons: Signal<u64>) -> View {
         };
         match st.read(|s| s.data.get(id).and_then(|e| which.copy(e))) {
             Some(true) => {
+                st.used(id);
                 st.say("已复制 · 剪贴板将在 30 秒后清除");
                 close();
             }

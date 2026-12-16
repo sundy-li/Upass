@@ -107,22 +107,97 @@ async function refresh() {
       button("撤销", () => revoke(m, "revoke"), "danger"),
     );
   }
-  for (const g of d.grants)
-    row(
-      "inventory",
-      g.task || "未命名任务",
-      `${g.revoked ? "已撤销 " + date(g.revoked) : valid(g) ? "有效" : "已过期"} · 创建 ${date(g.created)} · 到期 ${date(g.expires)}`,
-      g.id,
-      ...(valid(g)
-        ? [button("撤销", () => revoke(g, "withdraw"), "danger")]
-        : []),
-    );
+  renderAccounts(d);
+  renderGrants(d.grants);
   for (const [id, text] of [
     ["slots", "尚无保管库"],
     ["members", "暂无独立授权设备"],
-    ["inventory", "尚未登记服务授权"],
+
   ])
     if (!$(id).children.length) $(id).append(el("p", text));
+}
+function renderGrants(grants) {
+  const filter = $("grantFilter");
+  const active = new Map(grants.filter(g => g.state === "active").map(g => [g.id, g]));
+  const overlap = new Set();
+  for (const g of active.values()) {
+    if (active.has(g.replaces)) {
+      overlap.add(g.id);
+      overlap.add(g.replaces);
+    }
+  }
+  const match = (g, key) => key === "all" || key === g.state ||
+    (key === "expiring" && g.expiring) || (key === "idle" && g.idle_review) ||
+    (key === "rotation" && overlap.has(g.id));
+  const count = key => grants.filter(g => match(g, key)).length;
+  $("grantSummary").textContent = `服务授权 · ${count("expiring")} 份将在 72 小时内到期 · ${count("expired")} 份已过期 · ${count("idle")} 份需复核活动 · ${overlap.size} 份轮换交接中`;
+  filter.onchange = () => {
+    $("inventory").replaceChildren();
+    for (const g of grants.filter(g => match(g, filter.value))) {
+      const status = g.revoked ? "已撤销 " + date(g.revoked) : g.state === "expired" ? "已过期" : g.expiring ? "72 小时内到期" : "有效";
+      const flags = [status];
+      if (g.github_workflow_ref) flags.push(`GitHub OIDC · ${g.github_repository_id} · ${g.github_workflow_ref}`);
+      if (g.idle_review) flags.push("7 天无下载记录");
+      if (overlap.has(g.id)) flags.push("轮换交接中");
+      row("inventory", `${g.task || "未命名任务"} · ${g.account || "未关联账户"}`,
+        `${flags.join(" · ")} · 创建 ${date(g.created)} · 到期 ${date(g.expires)} · 最近批准下载 ${date(g.last_access)}`,
+        g.replaces ? `${g.id} · 替换目标 ${g.replaces}` : g.id,
+        ...(g.state === "active" ? [button("撤销", () => revoke(g, "withdraw"), "danger")] : []));
+    }
+    if (!$("inventory").children.length) $("inventory").append(el("p", "暂无符合条件的授权"));
+  };
+  filter.onchange();
+}
+function accountDialog(account) {
+  const label = el("label", account ? `输入完整账户名 ${account.name} 确认` : "账户名");
+  const input = el("input", "");
+  input.required = true;
+  input.maxLength = 64;
+  input.autocomplete = "off";
+  input.pattern = "[a-z0-9][a-z0-9._\\-]{0,63}";
+  label.append(input);
+  const hint = account
+    ? `永久停用后名称不可复用。将撤销全部关联授权（当前有效 ${account.active_grants} 份），已下载的副本无法收回。`
+    : "使用 1–64 个小写字母、数字、点、下划线或连字符，以字母或数字开头。名称以明文保存。";
+  show(account ? "永久停用服务账户" : "新建服务账户", account ? "永久停用" : "创建", async () => {
+    if (!account) {
+      await api("account-create", { name: input.value });
+      return `已创建 ${input.value}`;
+    }
+    if (input.value !== account.name) throw Error("账户名不匹配");
+    const result = await api("account-disable", { name: account.name, confirm: input.value });
+    return `已停用 ${account.name}，撤销 ${result.revoked} 份授权`;
+  }, el("p", hint), label);
+}
+$("createAccount").onclick = () => accountDialog();
+function renderAccounts(d) {
+  const filter = $("auditFilter"), previous = filter.value;
+  filter.replaceChildren(new Option("全部账户", ""));
+  $("accountList").replaceChildren();
+  for (const a of d.accounts) {
+    filter.add(new Option(a.name, a.name));
+    const status = a.disabled_at ? `已停用 ${date(a.disabled_at)}` : `${a.active_grants} 份有效授权`;
+    row("accountList", a.name, `${status} · 最近访问 ${date(a.last_access)}`,
+      `创建 ${date(a.created_at)} · 下次到期 ${date(a.next_expiry)}`,
+      button("查看日志", () => {
+        filter.value = a.name;
+        filter.onchange();
+        $("audit").scrollIntoView();
+      }),
+      ...(a.disabled_at ? [] : [button("停用", () => accountDialog(a), "danger")]));
+  }
+  if (!d.accounts.length) $("accountList").append(el("p", "尚未创建服务账户"));
+  filter.value = previous;
+  const actions = {created:"创建账户", disabled:"停用账户", registered:"登记授权", revoked:"撤销授权", download_authorized:"批准下载"};
+  filter.onchange = () => {
+    $("events").replaceChildren();
+    for (const e of d.events) {
+      if (filter.value && filter.value !== e.account) continue;
+      row("events", `${actions[e.action] || e.action} · ${e.account || "未关联账户"}`, date(e.at), e.grant_id || "");
+    }
+    if (!$("events").children.length) $("events").append(el("p", "最近 100 条事件中暂无匹配记录"));
+  };
+  filter.onchange();
 }
 function show(title, action, fn, ...nodes) {
   $("title").textContent = title;

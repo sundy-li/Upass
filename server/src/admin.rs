@@ -34,7 +34,7 @@ pub fn launch(db: &Connection, addr: SocketAddr, no_open: bool) -> Run {
         return Err("Check the admin address and UPASS_DB".into());
     }
     let url = format!("http://{addr}/");
-    println!("Upass Server · {url}\n一次性登录码（2 分钟有效）：{code}");
+    println!("Upass Server · {url}\nOne-time login code (expires in 2 minutes): {code}");
     if !no_open {
         open::that(url)?
     }
@@ -201,7 +201,23 @@ fn local_management_flow() {
     assert_eq!(poll["device"], "Test");
     assert!(poll.get("code").is_none());
     let grant = call(json!({"op":"approve","slot":slot,"invite":invite,"code":request["code"]}));
+    call(json!({"op":"account-create","name":"ci"}));
+    assert!(
+        dispatch(
+            &a,
+            &json!({"op":"account-disable","name":"ci","confirm":"other"}),
+            auth
+        )
+        .is_err()
+    );
+    assert_eq!(
+        call(overview.clone())["accounts"][0]["disabled_at"],
+        Value::Null
+    );
+    call(json!({"op":"account-disable","name":"ci","confirm":"ci"}));
     let list = call(overview.clone());
+    assert_eq!(list["events"][0]["action"], "disabled");
+    assert!(list["accounts"][0]["disabled_at"].is_number());
     assert!(!list.to_string().contains(&key));
     assert_eq!(list["slots"][0]["items"], 5);
     assert!(list["slots"][0]["modified"].is_number());
@@ -317,7 +333,25 @@ fn action(a: &Admin, op: &str, v: &Value) -> Result<Value> {
     if op == "delete-vault" {
         return delete_vault(&mut db, &a.path, v);
     }
+    use accounts::Command;
+    if op == "account-create" || op == "account-disable" {
+        let name = field(v, "name")?.to_owned();
+        let command = if op == "account-create" {
+            Command::Create { name }
+        } else {
+            if field(v, "confirm")? != name {
+                return Err(Error::Denied);
+            }
+            Command::Disable {
+                name,
+                confirm: true,
+            }
+        };
+        return accounts::execute(&mut db, command);
+    }
     if op == "overview" {
+        let accounts = accounts::execute(&mut db, Command::List)?;
+        let events = accounts::execute(&mut db, Command::Audit { name: None })?;
         let slots = db
             .prepare("SELECT id,head,items,modified FROM slots LEFT JOIN vault_stats ON slot=id AND rev=head ORDER BY id")?
             .query_map([], |r| {
@@ -326,9 +360,14 @@ fn action(a: &Admin, op: &str, v: &Value) -> Result<Value> {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let devices=db.prepare("SELECT m.id,m.slot,m.role,d.name,s.last_sync FROM members m LEFT JOIN device_info d ON d.id=m.id LEFT JOIN device_sync s ON s.id=m.id ORDER BY s.last_sync DESC")?.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"slot":r.get::<_,String>(1)?,"role":r.get::<_,String>(2)?,"name":r.get::<_,Option<String>>(3)?,"last":r.get::<_,Option<i64>>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let grants=db.prepare("SELECT id,task,expires,revoked,registered FROM service_inventory ORDER BY expires DESC")?.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"task":r.get::<_,Option<String>>(1)?,"expires":r.get::<_,i64>(2)?,"revoked":r.get::<_,Option<i64>>(3)?,"created":r.get::<_,Option<i64>>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut grants = accounts::inventory(&db, now())?;
+        for g in &mut grants {
+            g["created"] = g["registered_at"].take();
+            g["expires"] = g["expires_at"].take();
+            g["revoked"] = g["revoked_at"].take();
+        }
         return Ok(
-            json!({"slots":slots,"devices":devices,"grants":grants,"now":now(),"version":env!("CARGO_PKG_VERSION"),"uptime":a.started.elapsed().as_secs(),"bytes":a.path.metadata().map_err(|_|Error::Database)?.len(),"base":a.base}),
+            json!({"accounts":accounts,"events":events,"slots":slots,"devices":devices,"grants":grants,"now":now(),"version":env!("CARGO_PKG_VERSION"),"uptime":a.started.elapsed().as_secs(),"bytes":a.path.metadata().map_err(|_|Error::Database)?.len(),"base":a.base}),
         );
     }
     if op == "withdraw" {

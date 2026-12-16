@@ -6,12 +6,14 @@ fn active_item_counts() {
         model::{Entry, Kind, Records},
         vault::hosted::Delta,
     };
-    let mut a = Records::default();
-    a.entries = vec![
-        Entry::blank(Kind::Login),
-        Entry::blank(Kind::Login),
-        Entry::blank(Kind::Login),
-    ];
+    let mut a = Records {
+        entries: vec![
+            Entry::blank(Kind::Login),
+            Entry::blank(Kind::Login),
+            Entry::blank(Kind::Login),
+        ],
+        ..Default::default()
+    };
     a.entries[2].trashed = true;
     let mut b = a.clone();
     b.entries[0].trashed = true;
@@ -144,6 +146,28 @@ fn two_devices_over_https() {
     let first = write(&mut alice, remote.get().unwrap());
     assert_eq!(first.info.delta.added, 1);
     assert!(first.info.modified.is_some());
+    if std::env::var_os("UPASS_TEST_LEGACY_FIRST").is_some() {
+        let head = remote
+            .get_if_changed(Some(first.rev), |_, _| {})
+            .unwrap()
+            .expect("missing count requires authenticated snapshot");
+        let Step::Done(info) = alice.reconcile(&endpoint, head).unwrap() else {
+            panic!()
+        };
+        assert!(info.needs_count);
+        assert_eq!(info.delta.total, 1);
+        remote.backfill(info).unwrap();
+        assert!(
+            remote
+                .get_if_changed(Some(first.rev), |_, _| {})
+                .unwrap()
+                .is_none()
+        );
+        let updated = remote.get().unwrap();
+        assert_eq!(updated.rev, first.rev);
+        assert_eq!(updated.info.modified, first.info.modified);
+        assert!(!updated.info.needs_count);
+    }
     super::pair::verify_pairing(&remote);
     let bob = Session::restore_bytes(b.path(), first.bytes.clone(), pass).unwrap();
     bob.remember(&endpoint, &first).unwrap();

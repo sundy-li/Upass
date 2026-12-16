@@ -77,6 +77,7 @@ fn report(st: Store, info: Info, upload: bool) {
             d.deleted
         )
     };
+    st.sync_status.set("上次同步成功".into());
     st.sync_summary.set(summary);
 }
 struct Remote {
@@ -176,6 +177,9 @@ impl Remote {
         if res.status().as_u16() == 304 {
             let actual = revision(res.headers().get("ETag").and_then(|h| h.to_str().ok()))?;
             return if clean == Some(actual) {
+                if res.headers().contains_key("x-upass-needs-count") {
+                    return self.get().map(Some);
+                }
                 Ok(None)
             } else {
                 Err(BAD_RESPONSE)
@@ -209,24 +213,35 @@ impl Remote {
             _ => Err(BAD_RESPONSE),
         }
     }
-    fn backfill(&self, info: Info) {
+    fn backfill(&self, info: Info) -> Result<()> {
+        let res = self
+            .agent
+            .post(&self.endpoint)
+            .header("Authorization", format!("Bearer {}", *self.token))
+            .header("X-Upass-Revision", info.rev.to_string())
+            .header("X-Upass-Items", info.delta.total.to_string())
+            .send_empty()
+            .map_err(|_| NET)?;
+        if res.status().as_u16() != 204
+            || revision(res.headers().get("ETag").and_then(|h| h.to_str().ok()))? != info.rev
+        {
+            return Err(BAD_RESPONSE);
+        }
+        Ok(())
+    }
+    async fn finish_count(self, st: Store, info: Info) {
         if !info.needs_count {
             return;
         }
-        let agent = self.agent.clone();
-        let url = self.endpoint.clone();
-        let token = self.token.clone();
-        spawn(async move {
-            let _ = blocking(move || {
-                let _ = agent
-                    .post(url)
-                    .header("Authorization", format!("Bearer {}", *token))
-                    .header("X-Upass-Revision", info.rev.to_string())
-                    .header("X-Upass-Items", info.delta.total.to_string())
-                    .send_empty();
-            })
-            .await;
-        });
+        let ticket = Ticket::capture(st);
+        let ok = matches!(blocking(move || self.backfill(info)).await, Ok(Ok(())));
+        if ticket.valid(st) && !ok {
+            st.say(if english() {
+                "Vault synced, but the server count was not updated. Retry with write access."
+            } else {
+                "保管库已同步，但记录数补报失败。请用有写入权限的设备重试。"
+            });
+        }
     }
     fn push(&self, parent: u64, upload: Upload) -> Result<Head> {
         let Upload { bytes, delta } = upload;
@@ -410,10 +425,16 @@ pub(crate) fn automatic_tick(st: Store) {
             })
             .await
             .map_err(|_| NET)??;
-            let Some(head) = head else { return Ok(()) };
+            let Some(head) = head else {
+                if stamp.valid(st) {
+                    st.sync_status.set("上次同步成功".into());
+                }
+                return Ok(());
+            };
             if !stamp.valid(st) || !idle_view(st) {
                 return Ok(());
             }
+            st.sync_status.set("同步失败 · 请重试".into());
             let mut next = None;
             if !st.change(|s| {
                 next = Some(s.reconcile(&p.endpoint, head)?);
@@ -424,22 +445,21 @@ pub(crate) fn automatic_tick(st: Store) {
             match next.unwrap() {
                 Step::Done(info) => {
                     report(st, info, false);
-                    remote.backfill(info);
                     st.say(&st.sync_summary.get_untracked());
+                    remote.finish_count(st, info).await;
                 }
                 Step::Push(parent, bytes) => {
                     let stamp = Ticket::capture(st);
                     let head = blocking(move || remote.push(parent, bytes))
                         .await
                         .map_err(|_| NET)??;
-                    if stamp.valid(st) {
-                        if st.change(|s| s.remember(&p.endpoint, &head)) {
-                            report(st, head.info, true);
-                            st.say(&st.sync_summary.get_untracked());
-                        }
+                    if stamp.valid(st) && st.change(|s| s.remember(&p.endpoint, &head)) {
+                        report(st, head.info, true);
+                        st.say(&st.sync_summary.get_untracked());
                     }
                 }
                 Step::Merge(_) => {
+                    st.sync_status.set("同步冲突 · 请核对".into());
                     p.automatic = false;
                     if st.change(|s| s.save_pairing(&p)) {
                         st.say("同步有分歧，自动同步已关闭。请在保管库同步中核对。");
@@ -452,6 +472,7 @@ pub(crate) fn automatic_tick(st: Store) {
         if let Err(e) = result
             && stamp.valid(st)
         {
+            st.sync_status.set("同步失败 · 请重试".into());
             st.say(e)
         }
     });
@@ -557,6 +578,7 @@ pub(crate) fn tools(st: Store) -> View {
             if !busy.try_set(false) || !stamp.valid(st) {
                 return;
             }
+            st.sync_status.set("同步失败 · 请重试".into());
             let (remote, head) = match result {
                 Ok(Ok(v)) => v,
                 Ok(Err(e)) => {
@@ -596,14 +618,20 @@ pub(crate) fn tools(st: Store) -> View {
             match step.unwrap() {
                 Step::Done(info) => {
                     report(st, info, false);
-                    remote.backfill(info);
+                    let pair = Pairing {
+                        endpoint: remote.endpoint.clone(),
+                        token: remote.token.clone(),
+                        automatic: false,
+                    };
                     st.say(
-                        remember_connection(remote.into_pairing())
+                        remember_connection(pair)
                             .err()
                             .unwrap_or("Vault is up to date."),
                     );
+                    remote.finish_count(st, info).await;
                 }
                 Step::Merge(plan) => {
+                    st.sync_status.set("同步冲突 · 请核对".into());
                     if let Some(p) = previous.as_ref().filter(|p| p.automatic) {
                         let mut paused = (**p).clone();
                         paused.automatic = false;
@@ -699,6 +727,7 @@ pub(crate) fn tools(st: Store) -> View {
                 }
                 if st.change(|s| s.forget_pairing()) {
                     st.sync_summary.set(String::new());
+                    st.sync_status.set(String::new());
                     pending.set(None);
                     url.set(String::new());
                     paired.set(None);
@@ -721,7 +750,11 @@ pub(crate) fn tools(st: Store) -> View {
             })),
         )
         .child(when(
-            move || !st.sync_summary.get().is_empty(),
+            move || {
+                !st.sync_work.get()
+                    && st.sync_status.get() == "上次同步成功"
+                    && !st.sync_summary.get().is_empty()
+            },
             move || label(move || st.sync_summary.get(), 14., GREEN),
         ))
         .child(review)

@@ -10,4 +10,6 @@ Optional local AI entry (Apple Silicon): choose New item → Local AI entry → 
 
 4. In the unlocked vault's Chrome extension settings, choose session pairing or the option to trust this browser. Visit a trusted HTTPS login page and paste the pairing code into the extension popup, never into the page. Enter the master password only in Upass. Save or fill a login from the popup; autofill is opt-in per site. Multiple matches require a choice, and the extension never submits the login. Locking blocks extension access. A trusted browser reconnects after you unlock the same vault; revoke trust in the desktop pairing panel.
 
+0.5.0 Preview 2 (build 36): Back up before upgrading. Existing fields default to Private; review CLI.md for automation permissions. Revoke issued grants separately.
+
 Use test accounts first and keep an independent encrypted backup. This Apple Silicon preview is ad-hoc signed, not notarized and not independently audited. Do not disable Gatekeeper or browser security settings.

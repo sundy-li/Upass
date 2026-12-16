@@ -2,6 +2,51 @@
 
 Mac 交付目录中的 `upass` 和 `Upass.app` 必须保持在同一目录，放在只有自己能写入的位置。`./upass --help` 不访问库。`run` 只将指定字段传入一个可信程序的环境，不写 `.env`、不经 shell 拼命令、不向控制台输出值。子程序和它启动的进程能读取、打印或转发这些值；**不是日志脱敏器**。不要用 `env`、`printenv`、shell 跟踪或不可信脚本试真实凭据。
 
+## 自动化访问权限（升级必读）
+
+在条目编辑页展开「自动化访问权限」，对每个字段分别选择并保存。旧条目、普通新条目默认「仅个人」；原先可执行的 CLI 引用需要重新审查。新建或重命名的自定义字段需先保存，再编辑授权。桌面侧栏「自动化密钥」用于查看已配置字段的有效条目，标签不能授予权限。
+
+| 字段策略 | 桌面批准 / 本机终端运行 | 新签发 CI 快照 | 本机受限代理 |
+|---|---|---|---|
+| 仅个人 | 否 | 否 | 否 |
+| 本机 CLI | 是 | 否 | 否 |
+| 可授权给 CI | 是 | 是 | 否 |
+| 仅代理 | 否 | 否 | 是 |
+
+`migrate --apply` 新建的项目字段是例外，初始设为本机 CLI，不允许 CI。仅登录、邮箱、服务器的账号及密码，以及这些类型和安全笔记的唯一命名自定义字段可配置。不要把恢复码等敏感信息放入允许自动化的自定义字段。内置 OTP、备注、附件、历史密码和 SSH 密钥不能授权。更改分类会清除策略。
+
+这是新版客户端对自动化入口的限制，不是对已解锁保管库用户、旧客户端、浏览器填充或原始数据导出的隔离。策略随加密库同步，所有能编辑库的人均可更改；不要和不可信成员共享库。先更新所有客户端并完成同步。已签发的独立快照不受追溯影响，请在服务端另行撤销；已下载内容不能收回。
+
+## 服务账户（本机服务器管理）
+
+先更新并重启服务进程，再在同一数据库上执行：
+
+```sh
+upass server account create github-release
+upass server --service-grant grant.json --account github-release --task release
+upass server account list
+upass server --service-list
+upass server account audit github-release
+```
+
+账户用于分组管理，不发放全账户通用凭证。每份快照仍使用独立授权。旧授权及未指定 `--account` 的授权不归任何账户管理。`upass server account disable github-release --confirm` 永久停用该名称并撤销所有关联授权，不能收回已下载的副本。轮换单份授权时，先登记新授权，切换并验证后再撤销旧授权。
+
+`account list` 显示有效授权数和最近到期时间（Unix 秒）。`account audit` 可省略名称查看全部，返回最近 100 条，数据库全局保留最近 10000 条。记录创建、登记、准许下载、撤销和停用；不记录拒绝请求，准许下载不代表客户端已收到或使用。名称与授权 ID 是本地明文元数据，不要在名称中写入秘密。
+
+### 授权提醒与轮换交接
+
+Web 概览在打开或刷新时显示提醒，不发送后台通知。`upass server --service-list` 中，`expiring` 表示有效期剩余不超过 72 小时；`idle_review` 表示仍有效且距最近批准下载（无记录时从登记算起）至少 7 天。审计保留有限，不能据此断定未使用。
+
+登记新快照时，可在 `--service-grant` 和 `--account` 后附加 `--replaces OLD_GRANT_ID`。仅接受同一账户下未撤销的旧授权；服务器不比较加密内容。两份都有效时，Web 将两份均列入「轮换交接中」。请核对新授权范围，确认任务切换成功后单独撤销旧授权。此操作不会自动更新第三方密钥或 CI 配置。
+
+### GitHub Actions OIDC（可选的附加校验）
+
+仅适用于新登记的账户授权。`--github-repository-id`（数字 ID）和 `--github-workflow-ref`（完整 `owner/repo/.github/workflows/build.yml@refs/heads/main`）必须同时设置，并提供 `--account`。这两项留空仍是原来的独立授权模式。`--service-list` 和 Web 清单显示绑定信息。替换受保护授权时必须保持相同身份策略。
+
+只接受 GitHub.com 的 push、精确工作流和分支、默认分支格式的 subject（`repo:owner/repo:ref:refs/heads/main`），不接受 PR、environment、自定义 subject 或通配符。请保护目标分支和工作流文件。GitHub 签发的 OIDC 断言须使用 `upass:<完整授权 ID>` 作为 audience。CLI 从 `UPASS_GITHUB_OIDC` 接受已提供的短期断言，不自动向 GitHub 申请；每次请求使用独立断言。服务端需要正确的系统时间以及到 GitHub Actions 公钥端点的 HTTPS 出站访问，公钥缓存最多 5 分钟。缺失或无效时拒绝受保护授权。不要记录请求头、断言或解密材料。
+
+这是附加身份检查，不替代客户端解密材料，也不会自动为 GitHub runner 建立到私网服务器的连接。未在真实仓库验证前请先使用隔离的测试授权。不要用旧版本服务管理或登记受保护授权。
+
 ## 同一可执行文件启动服务
 
 `upass server` 默认监听 `127.0.0.1:18765`，使用 `UPASS_DB` 指定的 SQLite 库，未设置时优先使用 `~/.config/upass/server.json` 中的 `database`，没有配置时使用当前目录的 `sync.db`。已有部署须指定原数据库，不能同时运行两个服务。`upass server --help` 查看管理选项。启动本身不会创建保管库槽位。外部访问需受信任的 HTTPS 反向代理。

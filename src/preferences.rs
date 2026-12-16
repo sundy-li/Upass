@@ -62,6 +62,7 @@ impl AutoLock {
 #[serde(default)]
 pub struct Prefs {
     pub last_vault: String,
+    pub disable_recent: bool,
     pub vault_aliases: std::collections::BTreeMap<String, String>,
     pub auto_lock: AutoLock,
     pub mode: Mode,

@@ -1,6 +1,14 @@
 import { expect, open, test } from "nsh/test";
 
 // Only the ephemeral demo is touched, even on a machine with a real vault.
+test('recent contains explicit selections, not the automatic first result', async () => {
+  const app = await open('.', { width: 1040, height: 740 });
+  await app.press('体验演示库');
+  await app.press('id:entry-list >> text:Git 仓库');
+  await app.press('最近使用');
+  await app.waitFor('Git 仓库');
+  expect(app.texts()).not.toContain('Arc 工作空间');
+});
 test("create and edit keep both columns and preserve search on cancel/save", async () => {
   const app = await open(".", { width: 890, height: 740 });
   await app.press("体验演示库");

@@ -22,6 +22,7 @@ class Quiet(WSGIRequestHandler):
 with tempfile.TemporaryDirectory() as directory:
     tmp = Path(directory)
     os.environ['UPASS_DB'] = str(tmp/'vaults.db')
+    os.environ['UPASS_TEST_LEGACY_FIRST']='1'
     slot, token = provision()
     def openssl(*args):
         subprocess.run(['openssl', *args], cwd=tmp, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

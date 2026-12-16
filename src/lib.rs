@@ -51,6 +51,8 @@ mod state;
 mod tests;
 mod transfer;
 mod ui;
+#[cfg(target_os = "macos")]
+mod updates;
 mod vault;
 use nsh_core::prelude::*;
 use state::{Page, Store};

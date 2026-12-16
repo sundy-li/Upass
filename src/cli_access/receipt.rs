@@ -17,7 +17,7 @@ impl ServiceSource {
         open(name).map(Self)
     }
     pub fn fields(&self, refs: &Fields) -> Result<Values> {
-        resolve(&self.0.data, refs)
+        resolve_for(&self.0.data, refs, Access::Shareable)
     }
     fn cipher(&self) -> Result<Aes256Gcm> {
         Aes256Gcm::new_from_slice(self.0.receipt_key()?.as_ref()).map_err(|_| INVALID)
