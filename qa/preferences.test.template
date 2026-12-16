@@ -13,8 +13,8 @@ test('settings shortcut, light/dark palettes, language and restart', async () =>
   await app.press('关闭快捷键');
   await app.waitFor('录制快捷键');
   await app.press('⇧⌘空格');
-  // Mode already follows macOS; the unchecked System button belongs to Language.
-  await app.press('跟随系统');
+  await app.waitFor('✓ ⇧⌘空格');
+  await app.press('id:language-options >> text:跟随系统');
   await app.waitFor('Appearance');
   await app.press('简体中文');
   await app.waitFor('界面设置');

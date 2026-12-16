@@ -78,17 +78,20 @@ fn appearance(st: Store) -> View {
             }
         }))
         .child(line())
-        .child(choices(
-            st,
-            "软件语言",
-            p.language,
-            &[
-                ("跟随系统", Language::System),
-                ("简体中文", Language::Chinese),
-                ("English", Language::English),
-            ],
-            |p, v| p.language = v,
-        ))
+        .child(
+            choices(
+                st,
+                "软件语言",
+                p.language,
+                &[
+                    ("跟随系统", Language::System),
+                    ("简体中文", Language::Chinese),
+                    ("English", Language::English),
+                ],
+                |p, v| p.language = v,
+            )
+            .test_id("language-options"),
+        )
 }
 #[cfg(not(target_os = "macos"))]
 fn shortcut_settings(_: Store) -> View {

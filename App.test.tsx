@@ -91,6 +91,7 @@ test("right-click actions target the clicked record and preserve its fields", as
   await choose(copy,"更改分类 > 安全笔记");
   expect(app.texts()).toContain("密码");
   await choose(copy,"归档");
+  await app.waitFor("此标签还没有条目");
   await app.press("已归档");
   await app.waitFor("已归档 · 请先恢复再使用");
   expect(app.count("label:复制密码")).toBe(0);
