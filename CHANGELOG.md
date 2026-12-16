@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Experimental vault v3 migration for eligible standalone vaults (`vault-v3`), hybrid TLS for hosted sync and pairing (`pq-sync`), and strict ML-DSA-65 verification (`pq-signatures`). These are opt-in build features. Existing vaults are not migrated automatically; check [compatibility](docs/SECURITY.md) before testing.
+- Desktop vault creation now defaults to v3. On macOS, verified copies let paired vaults migrate without overwriting their original; eligible standalone vaults also support in-place upgrades. Mobile creation remains v2. Settings report the actual format.
+- Hybrid TLS for hosted sync and pairing (`pq-sync`) and strict ML-DSA-65 verification (`pq-signatures`) remain opt-in build features. Existing vaults are not migrated automatically; check [compatibility](docs/SECURITY.md) before testing.
 - Local MLX support is optional in Cargo. Apple Silicon release kits retain it by default; set `UPASS_LOCAL_AI=0` for a kit without MLX.
 
 ## [0.5.0 Preview 2 · build 36](docs/releases/0.5.0-preview.2.md)

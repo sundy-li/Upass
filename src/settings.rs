@@ -573,6 +573,59 @@ pub fn settings(st: Store) -> impl IntoElement {
         13.,
         GREEN,
     ));
+    let version = st.read(|s| s.format_version());
+    let info = if version == 0 {
+        info
+    } else {
+        let params = if version == 3 {
+            "256 MiB × 4"
+        } else {
+            "64 MiB × 3"
+        };
+        let transport = if cfg!(feature = "pq-signatures") {
+            "TLS 1.3 · X25519MLKEM768 · ML-DSA-65"
+        } else if cfg!(feature = "pq-sync") {
+            "TLS 1.3 · X25519MLKEM768"
+        } else {
+            "HTTPS · TLS"
+        };
+        let mut details = info
+            .child(title("保管库安全", 17.))
+            .child(label(
+                format!("v{version} · Argon2id {params} · AES-256-GCM"),
+                14.,
+                INK,
+            ))
+            .child(label(
+                if version == 3 {
+                    "每次保存使用独立数据密钥"
+                } else {
+                    "旧格式：保存不会自动升级至 v3"
+                },
+                13.,
+                MUTED,
+            ))
+            .child(label(
+                format!("{}: {transport}", tr("同步策略（非连接实测）")),
+                13.,
+                MUTED,
+            ));
+        if version < 3 {
+            details = details.child(label(
+                "升级前请备份，并确认所有设备都能打开 v3。",
+                13.,
+                ALERT,
+            ));
+            #[cfg(all(target_os = "macos", feature = "vault-v3"))]
+            {
+                details = details.child(action("升级保管库加密", false, move || {
+                    st.say("");
+                    st.page.set(Page::Tool(crate::file_menu::Tool::Upgrade));
+                }));
+            }
+        }
+        details
+    };
     let mut security = card()
         .child(title("隐私与锁定", 17.))
         .child(label(

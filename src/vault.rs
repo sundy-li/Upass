@@ -53,13 +53,21 @@ fn derive(pass: &str, salt: &[u8]) -> Result<Key> {
 }
 fn derive_for(pass: &str, salt: &[u8], v3: bool) -> Result<Key> {
     let (memory, iterations) = if v3 { (262144, 4) } else { (65536, 3) };
+    // Bound concurrent KDF memory per process. Never downgrade on allocation failure.
+    static KDF: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _permit = KDF.lock().map_err(|_| IO)?;
+    let mut blocks = Zeroizing::new(Vec::new());
+    blocks
+        .try_reserve_exact(memory as usize)
+        .map_err(|_| "密钥生成失败。")?;
+    blocks.resize(memory as usize, argon2::Block::default());
     let mut k = Zeroizing::new([0; 32]);
     Argon2::new(
         Algorithm::Argon2id,
         Version::V0x13,
         Params::new(memory, iterations, 1, Some(32)).unwrap(),
     )
-    .hash_password_into(pass.as_bytes(), salt, k.as_mut())
+    .hash_password_into_with_memory(pass.as_bytes(), salt, k.as_mut(), blocks.as_mut_slice())
     .map_err(|_| "密钥生成失败。")?;
     Ok(k)
 }
@@ -355,6 +363,14 @@ impl Session {
             disk: None,
         }
     }
+    pub(crate) fn format_version(&self) -> u8 {
+        match self.disk.as_ref() {
+            None => 0,
+            Some(d) if d.last.starts_with(V3) => 3,
+            Some(d) if d.last.starts_with(MAGIC) => 2,
+            Some(_) => 1,
+        }
+    }
     pub fn is_demo(&self) -> bool {
         self.disk.is_none()
     }
@@ -363,7 +379,11 @@ impl Session {
         let g = guard(dir)?;
         let path = dir.join("personal.upass");
         let salt = random();
-        let v3 = cfg!(feature = "vault-v3");
+        // Mobile creation stays v2 pending low-memory hardware validation.
+        let v3 = cfg!(all(
+            feature = "vault-v3",
+            not(any(target_os = "android", target_os = "ios"))
+        ));
         let key = derive_for(pass, &salt, v3)?;
         let data = Records::default();
         let last = seal(&data, &key, &salt, v3)?;
@@ -448,6 +468,39 @@ impl Session {
         Ok(verified)
     }
     #[cfg(any(test, all(feature = "vault-v3", target_os = "macos")))]
+    pub(crate) fn copy_v3(&self, root: &Path, name: &str, pass: &str) -> Result<()> {
+        if name.eq_ignore_ascii_case(crate::library::PERSONAL) {
+            return Err("请使用全新的保管库名称。");
+        }
+        let dir = crate::library::path(root, name)?;
+        if dir.try_exists().map_err(|_| IO)? {
+            return Err("请使用全新的保管库名称。");
+        }
+        let d = self.disk.as_ref().ok_or(IO)?;
+        let stage = tempfile::tempdir_in(d.path.parent().ok_or(IO)?).map_err(|_| IO)?;
+        let verified = self.stage_v3(pass, &stage.path().join("verified.upass"))?;
+        let libs = dir.parent().ok_or(IO)?;
+        crate::private_fs::dir()
+            .recursive(true)
+            .create(libs)
+            .map_err(|_| IO)?;
+        crate::private_fs::dir()
+            .create(&dir)
+            .map_err(|_| "请使用全新的保管库名称。")?;
+        let installed = verified.install(&dir)?;
+        let copy = installed.disk.as_ref().ok_or(IO)?;
+        if read(&copy.path)? != copy.last {
+            return Err(IO);
+        }
+        #[cfg(unix)]
+        for path in [&dir, libs] {
+            File::open(path)
+                .and_then(|f| f.sync_all())
+                .map_err(|_| IO)?;
+        }
+        Ok(())
+    }
+    #[cfg(any(test, all(feature = "vault-v3", target_os = "macos")))]
     pub(crate) fn upgrade_v3(&mut self, pass: &str) -> Result<()> {
         let d = self.disk.as_ref().ok_or(IO)?;
         let dir = d.path.parent().ok_or(IO)?;
@@ -456,6 +509,7 @@ impl Session {
                 let name = entry.map_err(|_| IO)?.file_name();
                 let name = name.to_string_lossy();
                 if name == biometric::WRAPPER
+                    || name == browser_trust::FILE
                     || name == sync_pairing::FILE
                     || name == "sync-state.json"
                     || (name.starts_with("hosted-") && name.ends_with(".base"))
@@ -620,6 +674,7 @@ mod version_tests {
         let mut session = Session::unlock(root, pass).unwrap();
         for marker in [
             biometric::WRAPPER,
+            browser_trust::FILE,
             sync_pairing::FILE,
             "sync-state.json",
             "hosted-test.base",
@@ -642,6 +697,44 @@ mod version_tests {
         drop(session);
         assert!(read(&source).unwrap().starts_with(V3));
         Session::unlock(root, pass).unwrap();
+    }
+    #[test]
+    fn synced_v2_copy_preserves_source_and_requires_fresh_pairing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let pass = "migration test passphrase";
+        let salt = random();
+        let bytes = seal(
+            &Records::demo(),
+            &derive(pass, &salt).unwrap(),
+            &salt,
+            false,
+        )
+        .unwrap();
+        let mut s = Session::restore_bytes(root, bytes.clone(), pass).unwrap();
+        s.save_pairing(&sync_pairing::Pairing {
+            automatic: true,
+            endpoint: format!("https://example.test/v1/vaults/{}", "0".repeat(32)),
+            token: Zeroizing::new("ab".repeat(32)),
+        })
+        .unwrap();
+        write(&root.join(biometric::WRAPPER), b"fixture", true).unwrap();
+        assert_eq!(s.format_version(), 2);
+        assert!(s.upgrade_v3(pass).is_err());
+        assert!(s.copy_v3(root, "../escape", pass).is_err());
+        assert!(s.copy_v3(root, "new", "wrong").is_err());
+        let dest = crate::library::path(root, "new").unwrap();
+        assert!(!dest.exists());
+        s.copy_v3(root, "new", pass).unwrap();
+        assert!(s.copy_v3(root, "new", pass).is_err());
+        assert_eq!(read(&root.join("personal.upass")).unwrap(), bytes);
+        assert!(s.load_pairing().unwrap().unwrap().automatic);
+        let copy = Session::unlock(&dest, pass).unwrap();
+        assert_eq!(copy.format_version(), 3);
+        assert_eq!(copy.data.entries.len(), s.data.entries.len());
+        assert!(copy.load_pairing().unwrap().is_none());
+        assert!(!dest.join(biometric::WRAPPER).exists());
+        assert!(!dest.join(browser_trust::FILE).exists());
     }
     #[test]
     fn migration_preserves_original_and_existing_targets() {

@@ -73,7 +73,7 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   expect(again.value('输入主密码')).toBe('local QA passphrase 01');
   await again.press('label:隐藏主密码');
   await again.press("解锁保管库");
-  await again.waitFor("Persisted QA");
+  await again.waitFor("Persisted QA", {timeout:20000});
   await again.keyboard.press('mod+2');
   expect(again.texts()).not.toContain('Persisted QA');
   await again.keyboard.press('mod+1');
@@ -98,7 +98,7 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   await again.type("至少 12 个字符","work QA passphrase 02");
   await again.type("再次输入主密码","work QA passphrase 02");
   await again.press("创建保管库");
-  await again.waitFor("从第一个条目开始");
+  await again.waitFor("从第一个条目开始", {timeout:20000});
   expect(again.texts()).not.toContain("Persisted QA");
   await again.keyboard.press('mod+l');
   await again.press('切换或新建库');
@@ -118,4 +118,4 @@ test("real native vault survives restart, rejects wrong key, isolates second vau
   expect(again.texts()).not.toContain('QA-Work');
   await again.press('私人保管库');
   await again.waitFor('解锁保管库');
-}, 120000); // Multiple debug-mode Argon2 operations on a hosted runner.
+}, 240000); // Multiple debug-mode v3 Argon2 operations on a hosted runner.

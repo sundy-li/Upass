@@ -4,7 +4,7 @@
 
 ## 主线集成说明
 
-下列分支记录是开发过程，不代表已发布功能。主线保留 Apple Silicon 的本地 AI 默认体验及其界面回归；可用 `cargo build --no-default-features` 或 `UPASS_LOCAL_AI=0 bash scripts/package-macos.sh` 排除 MLX。`vault-v3`、`pq-sync`、`pq-signatures` 均需显式开启。不要在未确认全部设备和 TLS 终止点兼容之前启用。版本升级不会自动转换已有保管库。
+下列分支记录是开发过程，不代表已发布功能。主线保留 Apple Silicon 的本地 AI 默认体验及其界面回归；可用 `cargo build --no-default-features` 或 `UPASS_LOCAL_AI=0 bash scripts/package-macos.sh` 排除 MLX。桌面默认启用 `vault-v3`，移动端新建仍用 v2。macOS 可通过 `UPASS_VAULT_V3=0` 构建兼容版。`pq-sync`、`pq-signatures` 仍需显式开启。同步库通过独立副本和新槽位迁移，参见[用户升级流程](zh/security.md)。不要在未确认全部设备和 TLS 终止点兼容之前启用。版本升级不会自动转换已有保管库。
 
 ## 本分支安全升级记录
 

@@ -2,7 +2,7 @@
 //! requires the unlocked vault key AND the absolute local vault path.
 use super::*;
 use hmac::{Hmac, Mac};
-const FILE: &str = "browser-trust-v1.local";
+pub(super) const FILE: &str = "browser-trust-v1.local";
 impl Session {
     fn browser_key(&self, nonce: &[u8; 32]) -> Result<Key> {
         let d = self.disk.as_ref().ok_or(IO)?;

@@ -13,7 +13,7 @@ if [[ $ai == 1 ]]; then
   export MLX_RS_METAL_PATH="$PWD/target/upass-metal-jit" MACOSX_DEPLOYMENT_TARGET=14.0 CMAKE_OSX_DEPLOYMENT_TARGET=14.0
   mkdir -p "$MLX_RS_METAL_PATH"
 fi
-if [[ ${UPASS_VAULT_V3:-0} == 1 ]]; then
+if [[ ${UPASS_VAULT_V3:-1} == 1 ]]; then
   set -- "$@" --features nsh-app-upass/vault-v3
 fi
 if [[ ${UPASS_PQ_SIGNATURES:-0} == 1 ]]; then

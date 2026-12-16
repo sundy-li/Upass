@@ -370,6 +370,30 @@ pub fn tr(s: &str) -> &str {
         "视图" => "View",
         "工具" => "Tools",
         "升级保管库加密" => "Upgrade Vault Encryption",
+        "保管库安全" => "Vault security",
+        "每次保存使用独立数据密钥" => "A fresh data key is generated for every save.",
+        "旧格式：保存不会自动升级至 v3" => {
+            "Legacy format: saving will not automatically upgrade to v3."
+        }
+        "同步策略（非连接实测）" => "Sync policy (not negotiated status)",
+        "升级前请备份，并确认所有设备都能打开 v3。" => {
+            "Back up and verify v3 support on every device before upgrading."
+        }
+        "请先同步所有设备并另存备份。旧版客户端不能打开 v3。" => {
+            "Sync all devices and save a separate backup first. Older clients cannot open v3."
+        }
+        "推荐创建副本：只复制本机已保存内容，原库及旧同步连接不变。" => {
+            "Recommended: copy saved local data. The original and its sync connection stay intact."
+        }
+        "新库沿用主密码。请重新启用生物验证、配对浏览器，并使用全新的同步槽位。" => {
+            "Same master password. Re-enroll biometrics, pair browsers again and use a new sync slot."
+        }
+        "创建 v3 副本并锁定" => "Create v3 Copy and Lock",
+        "新库名称" => "New vault name",
+        "v3 副本已创建，请解锁并核对内容。" => {
+            "Created a v3 copy. Unlock and check its contents."
+        }
+        "请使用全新的保管库名称。" => "Choose a new, unused vault name.",
         "仅限独立本地库。旧版应用无法打开 v3，主密码不变。" => {
             "Standalone vaults only. Older apps cannot open v3. Your password stays the same."
         }

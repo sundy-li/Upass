@@ -9,7 +9,7 @@ members = ["cli", "server"]
 default-members = ["."]
 
 [features]
-default = ["local-ai"]
+default = ["local-ai", "vault-v3"]
 local-ai = ["dep:mlx-rs", "dep:regex", "dep:futures-channel"]
 vault-v3 = []
 pq-sync = ["dep:rustls"]

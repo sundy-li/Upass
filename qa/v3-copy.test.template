@@ -1,0 +1,26 @@
+import {open, test, expect} from 'nsh/test';
+// Uses the independent, synthetic v2 fixture installed by qa/v3-copy.py.
+test('v2 copy requires a password and reopens as v3', async () => {
+  const app = await open('.', {width: 1100, height: 840});
+  const pass = '首🔑 e\u0301 ! ';
+  await app.waitFor('隔离测试目录');
+  await app.type('输入主密码',pass);
+  await app.press('解锁保管库');
+  await app.waitFor('新建条目',{timeout:20000});
+  await app.keyboard.press('mod+,');
+  await app.waitFor('v2 · Argon2id 64 MiB × 3 · AES-256-GCM');
+  await app.press('升级保管库加密');
+  await app.type('新库名称','V3 QA');
+  await app.type('当前主密码','wrong');
+  await app.press('创建 v3 副本并锁定');
+  await app.waitFor('无法解锁：主密码不正确，或文件已损坏。',{timeout:20000});
+  await app.type('当前主密码',pass);
+  await app.press('创建 v3 副本并锁定');
+  await app.waitFor('解锁保管库',{timeout:30000});
+  await app.type('输入主密码',pass);
+  await app.press('解锁保管库');
+  await app.waitFor('新建条目',{timeout:20000});
+  await app.keyboard.press('mod+,');
+  await app.waitFor('v3 · Argon2id 256 MiB × 4 · AES-256-GCM');
+  expect(app.texts()).not.toContain('升级保管库加密');
+}, 120000);

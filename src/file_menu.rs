@@ -43,30 +43,77 @@ pub fn tool_page(st: Store, tool: Tool) -> impl IntoElement {
         Tool::Upgrade => {
             let password = signal(String::new());
             let ticket = Ticket::capture(st);
-            view()
-                .gap_3()
-                .child(label(
-                    "仅限独立本地库。旧版应用无法打开 v3，主密码不变。",
-                    14.,
-                    MUTED,
-                ))
-                .child(label(
-                    "原库将在同目录保留为 before-v3.upass。升级后将锁定。",
-                    14.,
-                    MUTED,
-                ))
-                .child(named("当前主密码", field("当前主密码", password, true)))
-                .child(action("确认升级至 v3 并锁定", true, move || {
-                    let pass = zeroize::Zeroizing::new(password.get_untracked());
-                    password.set(String::new());
-                    if ticket.valid(st)
-                        && available(st, true)
-                        && st.page.get_untracked() == Page::Tool(Tool::Upgrade)
-                        && st.change(|s| s.upgrade_v3(&pass))
-                    {
-                        st.lock();
-                    }
-                }))
+            let name = signal(String::new());
+            let version = st.read(|s| s.format_version());
+            if version == 3 {
+                view().child(label("保管库已是 v3。", 14., GREEN))
+            } else {
+                view()
+                    .gap_3()
+                    .child(label(
+                        "请先同步所有设备并另存备份。旧版客户端不能打开 v3。",
+                        14.,
+                        ALERT,
+                    ))
+                    .child(label(
+                        "推荐创建副本：只复制本机已保存内容，原库及旧同步连接不变。",
+                        14.,
+                        MUTED,
+                    ))
+                    .child(label(
+                        "新库沿用主密码。请重新启用生物验证、配对浏览器，并使用全新的同步槽位。",
+                        14.,
+                        MUTED,
+                    ))
+                    .child(named("新库名称", field("新库名称", name, false)))
+                    .child(named("当前主密码", field("当前主密码", password, true)))
+                    .child(action("创建 v3 副本并锁定", true, move || {
+                        let pass = zeroize::Zeroizing::new(password.get_untracked());
+                        password.set(String::new());
+                        let target = name.get_untracked();
+                        if !ticket.valid(st)
+                            || !available(st, true)
+                            || st.page.get_untracked() != Page::Tool(Tool::Upgrade)
+                        {
+                            return;
+                        }
+                        if st.sync_work.get_untracked() {
+                            st.say("正在同步，请稍后重试。");
+                            return;
+                        }
+                        let Ok(root) = st.root.get_untracked() else {
+                            return;
+                        };
+                        if st.change(|s| s.copy_v3(&root, &target, &pass)) {
+                            st.lock();
+                            st.vault_name.set(target);
+                            st.say("v3 副本已创建，请解锁并核对内容。");
+                        }
+                    }))
+                    .child(label(
+                        "仅限独立本地库。旧版应用无法打开 v3，主密码不变。",
+                        14.,
+                        MUTED,
+                    ))
+                    .child(label(
+                        "原库将在同目录保留为 before-v3.upass。升级后将锁定。",
+                        14.,
+                        MUTED,
+                    ))
+                    .child(action("确认升级至 v3 并锁定", false, move || {
+                        let pass = zeroize::Zeroizing::new(password.get_untracked());
+                        password.set(String::new());
+                        if ticket.valid(st)
+                            && available(st, true)
+                            && st.page.get_untracked() == Page::Tool(Tool::Upgrade)
+                            && !st.sync_work.get_untracked()
+                            && st.change(|s| s.upgrade_v3(&pass))
+                        {
+                            st.lock();
+                        }
+                    }))
+                    .child(label(move || tr(&st.message.get()).to_owned(), 13., ALERT))
+            }
         }
         Tool::Backups => view()
             .gap_3()
