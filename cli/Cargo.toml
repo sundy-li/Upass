@@ -30,4 +30,4 @@ libc = "0.2"
 
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-app-upass = { path = ".." }
+nsh-app-upass = { path = "..", default-features = false }

@@ -1,4 +1,4 @@
-//! Versions 1 (read) and 2 (read/write): magic (8) | salt (16) | nonce (12) | AES-GCM ciphertext + tag.
+//! V1/V2: magic | salt | nonce | ciphertext. V3 inserts a wrapped per-snapshot key before nonce.
 //! The header is AAD. KDF parameters are fixed by the version, never read from disk.
 use crate::model::{Records, Result};
 use aes_gcm::{
@@ -19,6 +19,8 @@ use zeroize::Zeroizing;
 
 const LEGACY: &[u8; 8] = b"UPASS\x01\r\n";
 const MAGIC: &[u8; 8] = b"UPASS\x02\r\n";
+const V3: &[u8; 8] = b"UPASS\x03\r\n";
+const WRAPPED_END: usize = 24 + 12 + 32 + 16;
 const SHARE: &[u8; 8] = b"UPSHR\x01\r\n";
 mod agent_key;
 #[cfg(all(test, target_os = "macos"))]
@@ -47,29 +49,55 @@ fn random<const N: usize>() -> [u8; N] {
     out
 }
 fn derive(pass: &str, salt: &[u8]) -> Result<Key> {
+    derive_for(pass, salt, false)
+}
+fn derive_for(pass: &str, salt: &[u8], v3: bool) -> Result<Key> {
+    let (memory, iterations) = if v3 { (262144, 4) } else { (65536, 3) };
     let mut k = Zeroizing::new([0; 32]);
     Argon2::new(
         Algorithm::Argon2id,
         Version::V0x13,
-        Params::new(65536, 3, 1, Some(32)).unwrap(),
+        Params::new(memory, iterations, 1, Some(32)).unwrap(),
     )
     .hash_password_into(pass.as_bytes(), salt, k.as_mut())
     .map_err(|_| "密钥生成失败。")?;
     Ok(k)
 }
-fn seal(data: &Records, k: &Key, salt: &[u8; 16]) -> Result<Vec<u8>> {
-    seal_as(data, k, salt, MAGIC)
+fn seal(data: &Records, k: &Key, salt: &[u8; 16], v3: bool) -> Result<Vec<u8>> {
+    seal_as(data, k, salt, if v3 { V3 } else { MAGIC })
 }
 fn seal_as(data: &Records, k: &Key, salt: &[u8; 16], magic: &[u8; 8]) -> Result<Vec<u8>> {
     let plain = Zeroizing::new(serde_json::to_vec(data).map_err(|_| IO)?);
-    if plain.len() as u64 + 52 > MAX {
+    let v3 = magic == V3;
+    let overhead = if v3 { WRAPPED_END + 28 } else { 52 };
+    if plain.len() + overhead > MAX as usize {
         return Err("保管库超过 16 MiB 上限。");
     }
     let nonce = random::<12>();
     let mut out = magic.to_vec();
     out.extend(salt);
+    let dek;
+    let payload_key = if v3 {
+        dek = Zeroizing::new(random::<32>());
+        let wrap_nonce = random::<12>();
+        out.extend(wrap_nonce);
+        let wrapped = Aes256Gcm::new_from_slice(k.as_ref())
+            .unwrap()
+            .encrypt(
+                Nonce::from_slice(&wrap_nonce),
+                Payload {
+                    msg: dek.as_ref(),
+                    aad: &out,
+                },
+            )
+            .map_err(|_| IO)?;
+        out.extend(wrapped);
+        &dek
+    } else {
+        k
+    };
     out.extend(nonce);
-    let cipher = Aes256Gcm::new_from_slice(k.as_ref()).unwrap();
+    let cipher = Aes256Gcm::new_from_slice(payload_key.as_ref()).unwrap();
     let ct = cipher
         .encrypt(
             Nonce::from_slice(&nonce),
@@ -83,14 +111,15 @@ fn seal_as(data: &Records, k: &Key, salt: &[u8; 16], magic: &[u8; 8]) -> Result<
     Ok(out)
 }
 pub(crate) fn has_vault_header(bytes: &[u8]) -> bool {
-    bytes.len() >= 52 && (bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY))
+    (bytes.len() >= 52 && (bytes.starts_with(MAGIC) || bytes.starts_with(LEGACY)))
+        || (bytes.len() >= WRAPPED_END + 28 && bytes.starts_with(V3))
 }
 fn open(bytes: &[u8], pass: &str) -> Result<(Records, Key, [u8; 16])> {
     if !has_vault_header(bytes) {
         return Err("无法识别保管库格式，文件未被更改。");
     }
     let salt: [u8; 16] = bytes[8..24].try_into().unwrap();
-    let k = derive(pass, &salt[..])?;
+    let k = derive_for(pass, &salt, bytes.starts_with(V3))?;
     let data = decode(bytes, &k)?;
     Ok((data, k, salt))
 }
@@ -98,14 +127,37 @@ fn decode(bytes: &[u8], k: &Key) -> Result<Records> {
     if bytes.len() < 52 {
         return Err(AUTH);
     }
-    let cipher = Aes256Gcm::new_from_slice(k.as_ref()).unwrap();
+    let (cipher, pos) = if bytes.starts_with(V3) {
+        if !has_vault_header(bytes) {
+            return Err(AUTH);
+        }
+        let dek = Zeroizing::new(
+            Aes256Gcm::new_from_slice(k.as_ref())
+                .unwrap()
+                .decrypt(
+                    Nonce::from_slice(&bytes[24..36]),
+                    Payload {
+                        msg: &bytes[36..WRAPPED_END],
+                        aad: &bytes[..36],
+                    },
+                )
+                .map_err(|_| AUTH)?,
+        );
+        (
+            Aes256Gcm::new_from_slice(&dek).map_err(|_| AUTH)?,
+            WRAPPED_END,
+        )
+    } else {
+        (Aes256Gcm::new_from_slice(k.as_ref()).unwrap(), 24)
+    };
+    let end = pos + 12;
     let plain = Zeroizing::new(
         cipher
             .decrypt(
-                Nonce::from_slice(&bytes[24..36]),
+                Nonce::from_slice(&bytes[pos..end]),
                 Payload {
-                    msg: &bytes[36..],
-                    aad: &bytes[..36],
+                    msg: &bytes[end..],
+                    aad: &bytes[..end],
                 },
             )
             .map_err(|_| AUTH)?,
@@ -311,9 +363,10 @@ impl Session {
         let g = guard(dir)?;
         let path = dir.join("personal.upass");
         let salt = random();
-        let key = derive(pass, &salt)?;
+        let v3 = cfg!(feature = "vault-v3");
+        let key = derive_for(pass, &salt, v3)?;
         let data = Records::default();
-        let last = seal(&data, &key, &salt)?;
+        let last = seal(&data, &key, &salt, v3)?;
         write(&path, &last, true)?;
         Ok(Self {
             data,
@@ -352,10 +405,84 @@ impl Session {
         let mut next = self.data.clone();
         f(&mut next)?;
         if let Some(d) = &mut self.disk {
-            let bytes = seal(&next, &d.key, &d.salt)?;
+            let bytes = seal(&next, &d.key, &d.salt, d.last.starts_with(V3))?;
             d.replace(bytes)?;
         }
         self.data = next;
+        Ok(())
+    }
+    /// Prepare a separate encrypted backup. Never replace the live vault or its pairing.
+    #[cfg(test)]
+    fn export_v3_copy(&self, pass: &str, target: &Path) -> Result<()> {
+        self.stage_v3(pass, target).map(|_| ())
+    }
+    #[cfg(any(test, all(feature = "vault-v3", target_os = "macos")))]
+    fn stage_v3(&self, pass: &str, target: &Path) -> Result<VerifiedSnapshot> {
+        let d = self.disk.as_ref().ok_or(IO)?;
+        if d.last.starts_with(V3) {
+            return Err("保管库已是 v3。");
+        }
+        if read(&d.path)? != d.last {
+            return Err("保管库已变化，请重新打开。");
+        }
+        let (mut records, old, _) = open(&d.last, pass)?;
+        let salt = random();
+        let key = derive_for(pass, &salt, true)?;
+        agent_key::rewrap(&mut records, &old, &key)?;
+        let bytes = seal(&records, &key, &salt, true)?;
+        let mut tmp = NamedTempFile::new_in(target.parent().ok_or(IO)?).map_err(|_| IO)?;
+        tmp.write_all(&bytes)
+            .and_then(|_| tmp.as_file().sync_all())
+            .map_err(|_| IO)?;
+        let saved = read(tmp.path())?;
+        if saved != bytes {
+            return Err(IO);
+        }
+        let verified = VerifiedSnapshot::verify(saved, pass)?;
+        let encode = |r: &Records| serde_json::to_vec(r).map(Zeroizing::new).map_err(|_| IO);
+        if encode(&records)? != encode(&verified.data)? || read(&d.path)? != d.last {
+            return Err(IO);
+        }
+        tmp.persist_noclobber(target)
+            .map_err(|_| "无法创建升级副本，目标可能已存在。")?;
+        Ok(verified)
+    }
+    #[cfg(any(test, all(feature = "vault-v3", target_os = "macos")))]
+    pub(crate) fn upgrade_v3(&mut self, pass: &str) -> Result<()> {
+        let d = self.disk.as_ref().ok_or(IO)?;
+        let dir = d.path.parent().ok_or(IO)?;
+        let standalone = || -> Result<()> {
+            for entry in std::fs::read_dir(dir).map_err(|_| IO)? {
+                let name = entry.map_err(|_| IO)?.file_name();
+                let name = name.to_string_lossy();
+                if name == biometric::WRAPPER
+                    || name == sync_pairing::FILE
+                    || name == "sync-state.json"
+                    || (name.starts_with("hosted-") && name.ends_with(".base"))
+                {
+                    return Err("仅支持独立本地库。检测到生物验证或同步配置，未升级。");
+                }
+            }
+            Ok(())
+        };
+        standalone()?;
+        let stage = tempfile::tempdir_in(dir).map_err(|_| IO)?;
+        let target = stage.path().join("verified.upass");
+        let verified = self.stage_v3(pass, &target)?;
+        let backup = dir.join("before-v3.upass");
+        write(&backup, &d.last, true)
+            .map_err(|_| "无法创建 before-v3.upass，请检查已有备份与磁盘空间。")?;
+        if read(&backup)? != d.last {
+            return Err(IO);
+        }
+        #[cfg(unix)]
+        File::open(dir).and_then(|f| f.sync_all()).map_err(|_| IO)?;
+        standalone()?;
+        let disk = self.disk.as_mut().ok_or(IO)?;
+        disk.replace(verified.bytes)?;
+        disk.key = verified.key;
+        disk.salt = verified.salt;
+        self.data = verified.data;
         Ok(())
     }
     pub fn rekey(&mut self, old: &str, new: &str, confirm: &str) -> Result<()> {
@@ -368,10 +495,11 @@ impl Session {
         self.forget_browser()?;
         let d = self.disk.as_mut().unwrap();
         let salt = random();
-        let key = derive(new, &salt)?;
+        let v3 = d.last.starts_with(V3);
+        let key = derive_for(new, &salt, v3)?;
         let mut next = self.data.clone();
         agent_key::rewrap(&mut next, &d.key, &key)?;
-        let bytes = seal(&next, &key, &salt)?;
+        let bytes = seal(&next, &key, &salt, v3)?;
         d.replace(bytes)?;
         self.data = next;
         d.key = key;
@@ -424,6 +552,122 @@ impl Disk {
 #[cfg(test)]
 mod version_tests {
     use super::*;
+    #[test]
+    #[ignore = "manual KDF timing, run alone"]
+    fn compare_unlock_cost() {
+        let pass = "example vault test";
+        let data = Records::demo();
+        for v3 in [false, true] {
+            let salt = random();
+            let key = derive_for(pass, &salt, v3).unwrap();
+            let bytes = seal(&data, &key, &salt, v3).unwrap();
+            let mut times = [0; 7];
+            for time in &mut times {
+                let start = std::time::Instant::now();
+                let _opened = open(&bytes, pass).unwrap();
+                *time = start.elapsed().as_millis();
+            }
+            times.sort_unstable();
+            eprintln!(
+                "v{} unlock ms: {times:?}, median {}",
+                if v3 { 3 } else { 2 },
+                times[3]
+            );
+        }
+    }
+    #[test]
+    fn v3_round_trip_and_integrity() {
+        let pass = "example vault test";
+        let salt = random();
+        let key = derive_for(pass, &salt, true).unwrap();
+        let data = Records::demo();
+        let bytes = seal(&data, &key, &salt, true).unwrap();
+        for n in 0..WRAPPED_END + 28 {
+            assert!(decode(&bytes[..n], &key).is_err());
+        }
+        for i in [5, 8, 24, 36, 83, 84, 96, bytes.len() - 1] {
+            let mut damaged = bytes.clone();
+            damaged[i] ^= 1;
+            assert!(decode(&damaged, &key).is_err());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = Session::restore_bytes(dir.path(), bytes, pass).unwrap();
+        session.transact(|_| Ok(())).unwrap();
+        drop(session);
+        let saved = read(&dir.path().join("personal.upass")).unwrap();
+        assert!(saved.starts_with(V3));
+        assert_eq!(
+            decode(&saved, &key).unwrap().entries.len(),
+            data.entries.len()
+        );
+    }
+    #[test]
+    fn upgrade_keeps_backup_and_refuses_unsafe_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let source = root.join("personal.upass");
+        let backup = root.join("before-v3.upass");
+        let pass = "example vault test";
+        let salt = random();
+        let original = seal(
+            &Records::demo(),
+            &derive(pass, &salt).unwrap(),
+            &salt,
+            false,
+        )
+        .unwrap();
+        write(&source, &original, true).unwrap();
+        let mut session = Session::unlock(root, pass).unwrap();
+        for marker in [
+            biometric::WRAPPER,
+            sync_pairing::FILE,
+            "sync-state.json",
+            "hosted-test.base",
+        ] {
+            let path = root.join(marker);
+            write(&path, b"marker", true).unwrap();
+            assert!(session.upgrade_v3(pass).is_err());
+            std::fs::remove_file(path).unwrap();
+        }
+        assert!(session.upgrade_v3("incorrect").is_err());
+        assert!(!backup.exists());
+        write(&backup, b"existing", true).unwrap();
+        assert!(session.upgrade_v3(pass).is_err());
+        assert_eq!(read(&backup).unwrap(), b"existing");
+        assert_eq!(read(&source).unwrap(), original);
+        std::fs::remove_file(&backup).unwrap();
+        session.upgrade_v3(pass).unwrap();
+        assert_eq!(read(&backup).unwrap(), original);
+        session.transact(|_| Ok(())).unwrap();
+        drop(session);
+        assert!(read(&source).unwrap().starts_with(V3));
+        Session::unlock(root, pass).unwrap();
+    }
+    #[test]
+    fn migration_preserves_original_and_existing_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("personal.upass");
+        let target = dir.path().join("copy.upass");
+        let pass = "example vault test";
+        let salt = random();
+        let original = seal(
+            &Records::demo(),
+            &derive(pass, &salt).unwrap(),
+            &salt,
+            false,
+        )
+        .unwrap();
+        write(&source, &original, true).unwrap();
+        let session = Session::unlock(dir.path(), pass).unwrap();
+        assert!(session.export_v3_copy("wrong", &target).is_err());
+        assert!(!target.exists());
+        session.export_v3_copy(pass, &target).unwrap();
+        let copy = read(&target).unwrap();
+        assert!(copy.starts_with(V3));
+        assert!(session.export_v3_copy(pass, &target).is_err());
+        assert_eq!(read(&target).unwrap(), copy);
+        assert_eq!(read(&source).unwrap(), original);
+    }
     #[test]
     fn reading_legacy_does_not_rewrite_until_saved() {
         let dir = tempfile::tempdir().unwrap();

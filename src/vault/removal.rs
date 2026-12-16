@@ -67,6 +67,7 @@ impl Removal {
                         | "ssh-trust-v1.local"
                         | "backup-location.json"
                         | "sync-state.json"
+                        | "before-v3.upass"
                         | "before-import.upass"
                         | "before-rollback.upass"
                         | "before-sync.upass"

@@ -8,6 +8,13 @@ publish = false
 members = ["cli", "server"]
 default-members = ["."]
 
+[features]
+default = ["local-ai"]
+local-ai = ["dep:mlx-rs", "dep:regex", "dep:futures-channel"]
+vault-v3 = []
+pq-sync = ["dep:rustls"]
+pq-signatures = ["pq-sync", "dep:webpki"]
+
 [dependencies]
 nsh-core = "=0.5.1"
 nsh-base = "=0.5.1"
@@ -27,6 +34,8 @@ tempfile = "3"
 sha1 = "0.10"
 sha2 = "0.10"
 url = "2.5.9"
+webpki = { package = "rustls-webpki", version = "=0.103.17", optional = true, default-features = false, features = ["aws-lc-rs"] }
+rustls = { version = "=0.23.46", optional = true, default-features = false, features = ["std", "aws_lc_rs"] }
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 hmac = "0.12"
 data-encoding = "2"
@@ -40,9 +49,9 @@ nsh-platform-macos = { version = "=0.5.1", default-features = false }
 ssh-key = { version = "0.6.7", default-features = false, features = ["std", "ed25519", "encryption"] }
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
-regex = "1"
-futures-channel = "0.3"
-mlx-rs = { version = "=0.34.0", default-features = false, features = ["metal-jit", "accelerate"] }
+regex = { version = "1", optional = true }
+futures-channel = { version = "0.3", optional = true }
+mlx-rs = { optional = true, version = "=0.34.0", default-features = false, features = ["metal-jit", "accelerate"] }
 
 [dev-dependencies]
 rqrr = { version = "0.10.1", default-features = false }

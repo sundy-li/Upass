@@ -1,5 +1,10 @@
 # Upass changelog
 
+## Unreleased
+
+- Experimental vault v3 migration for eligible standalone vaults (`vault-v3`), hybrid TLS for hosted sync and pairing (`pq-sync`), and strict ML-DSA-65 verification (`pq-signatures`). These are opt-in build features. Existing vaults are not migrated automatically; check [compatibility](docs/SECURITY.md) before testing.
+- Local MLX support is optional in Cargo. Apple Silicon release kits retain it by default; set `UPASS_LOCAL_AI=0` for a kit without MLX.
+
 ## [0.5.0 Preview 2 · build 36](docs/releases/0.5.0-preview.2.md)
 
 - Unified Rust server and CLI, device pairing, sync summaries and local vault names.

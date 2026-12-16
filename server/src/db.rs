@@ -137,7 +137,9 @@ pub fn publish(
     items: Option<u32>,
 ) -> Result<(i64, i64)> {
     if !(52..=16 * 1024 * 1024).contains(&body.len())
-        || !(body.starts_with(b"UPASS\x01\r\n") || body.starts_with(b"UPASS\x02\r\n"))
+        || !(body.starts_with(b"UPASS\x01\r\n")
+            || body.starts_with(b"UPASS\x02\r\n")
+            || (body.len() >= 112 && body.starts_with(b"UPASS\x03\r\n")))
     {
         return Err(Error::Invalid);
     }
@@ -177,6 +179,15 @@ pub fn publish(
     mark(&tx, id)?;
     tx.commit()?;
     Ok((rev, modified))
+}
+#[test]
+fn v3_snapshot_boundary() {
+    let mut db = init(Path::new(":memory:")).unwrap();
+    let (slot, key) = provision(&mut db, None).unwrap();
+    let mut body = [0; 112];
+    body[..8].copy_from_slice(b"UPASS\x03\r\n");
+    assert!(publish(&mut db, &slot, &digest(&key), 0, &body[..111], None).is_err());
+    assert!(publish(&mut db, &slot, &digest(&key), 0, &body, Some(0)).is_ok());
 }
 #[test]
 fn snapshot_history_and_permissions() {

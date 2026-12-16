@@ -153,7 +153,7 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
                 ),
             ))
     });
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(all(feature = "local-ai", target_os = "macos", target_arch = "aarch64"))]
     let paste_panel = if id.is_none() {
         crate::field_ai::panel(st, move |mut draft| {
             // Never replace manual edits (including edits made while MLX was working).
@@ -186,7 +186,7 @@ pub fn editor(st: Store, id: Option<u64>, mode: Signal<Inspector>) -> impl IntoE
     } else {
         view()
     };
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    #[cfg(not(all(feature = "local-ai", target_os = "macos", target_arch = "aarch64")))]
     let paste_panel = view();
     let form = view()
         .w_full()

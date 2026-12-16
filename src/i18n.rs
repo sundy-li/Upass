@@ -369,6 +369,21 @@ pub fn tr(s: &str) -> &str {
         "文件" => "File",
         "视图" => "View",
         "工具" => "Tools",
+        "升级保管库加密" => "Upgrade Vault Encryption",
+        "仅限独立本地库。旧版应用无法打开 v3，主密码不变。" => {
+            "Standalone vaults only. Older apps cannot open v3. Your password stays the same."
+        }
+        "原库将在同目录保留为 before-v3.upass。升级后将锁定。" => {
+            "The original stays alongside the vault as before-v3.upass. Upgrading locks the vault."
+        }
+        "确认升级至 v3 并锁定" => "Upgrade to v3 and Lock",
+        "仅支持独立本地库。检测到生物验证或同步配置，未升级。" => {
+            "Upgrade stopped: biometric or sync settings detected. Only standalone vaults are supported."
+        }
+        "无法创建 before-v3.upass，请检查已有备份与磁盘空间。" => {
+            "Cannot create before-v3.upass. Check for an existing backup and available space."
+        }
+        "保管库已是 v3。" => "This vault is already v3.",
         "备份与恢复" => "Backup and recovery",
         "保管库同步" => "Vault sync",
         "扩展配对" => "Extension pairing",

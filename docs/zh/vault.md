@@ -60,6 +60,8 @@ open dist/Upass-0.1.9/Upass.app
 
 ## 本地 AI 录入
 
-Apple Silicon 上的「新建条目 → AI 一键录入」仅分析带字段名的中英文登录记录，不使用通用聊天模型。专用分类器用合成标签的字符 n-gram 训练，MLX 在 Metal 上批量比较字段名，低置信度或重复字段作为自定义保密字段保留。识别不会写库，核对后仍需点击保存。
+默认版本不包含 AI 一键录入。仅在 Apple Silicon 上使用 `UPASS_LOCAL_AI=1 bash scripts/package-macos.sh` 打包的版本中提供此入口。
+
+「新建条目 → AI 一键录入」仅分析带字段名的中英文登录记录，不使用通用聊天模型。专用分类器用合成标签的字符 n-gram 训练，MLX 在 Metal 上批量比较字段名，低置信度或重复字段作为自定义保密字段保留。识别不会写库，核对后仍需点击保存。
 
 模型与 App ZIP 独立发布：`dist/field-label-v1.upmodel`。发布者可把此静态文件放在 HTTPS 服务器上，构建时设置 `UPASS_FIELD_MODEL_URL` 作为默认下载地址；没有配置时，本机固定交付目录提供离线配套文件。用户显式获取后才装入 `~/Library/Application Support/Upass/models/`，可在录入面板移除。模型可通过 `python3 scripts/build-field-model.py /tmp/field-label-v1.upmodel` 重建。
