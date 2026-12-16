@@ -101,6 +101,7 @@ impl Access {
             Self::ProxyOnly => "仅代理",
         }
     }
+    #[cfg(target_os = "macos")]
     pub fn permits(self, requested: Self) -> bool {
         self != Self::Private
             && (self == requested || (self == Self::Shareable && requested == Self::Local))

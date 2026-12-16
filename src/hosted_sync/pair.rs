@@ -43,6 +43,7 @@ fn create(r: &Remote, role: &str) -> Result<(String, qrcode::QrCode)> {
     let text = link(&r.endpoint, invite, role);
     Ok((invite.into(), qrcode::QrCode::new(text).map_err(|_| FAIL)?))
 }
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn link(url: &str, invite: &str, role: &str) -> String {
     format!("{url}#invite={invite}&role={role}")
 }
